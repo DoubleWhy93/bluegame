@@ -15,7 +15,6 @@ const HQ_UFO_INTERVAL := 22.0
 ## Each HQ owns one UFO. A new one is only built after it dies.
 const HQ_UFO_CAP := 1
 const FACTORY_TANK_INTERVAL := 11.0
-const TANK_CAP := 14
 const MINE_INCOME := 6.0
 const RADAR_INTERVAL := 35.0
 const RADAR_MAX_CHARGES := 3

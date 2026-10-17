@@ -68,46 +68,73 @@ func _fire() -> void:
 	var muzzle := _head.to_global(_muzzles[_next_muzzle])
 	_next_muzzle = (_next_muzzle + 1) % _muzzles.size()
 	var hit := target.aim_point()
-	var color := Team.color(team).lightened(0.5)
 	match kind:
 		"gun":
-			Fx.tracer(game.world, muzzle, hit, color, 0.06)
+			Fx.muzzle_flash(game.world, muzzle, 0.6)
+			Fx.tracer(game.world, muzzle, hit)
+			Fx.explosion(game.world, hit, 0.35)
 		"aa":
-			Fx.tracer(game.world, muzzle, hit, Color(1.0, 0.9, 0.5), 0.08)
-			Fx.explosion(game.world, hit, 0.7, Color(1.0, 0.8, 0.4))
+			Fx.muzzle_flash(game.world, muzzle, 0.7)
+			Fx.tracer(game.world, muzzle, hit, Color(2.0, 1.3, 0.6), 0.05)
+			Fx.explosion(game.world, hit, 0.6)
 		"cannon":
-			Fx.tracer(game.world, muzzle, hit, color, 0.16, 0.15)
-			Fx.explosion(game.world, hit, 1.3)
+			Fx.muzzle_flash(game.world, muzzle, 1.4)
+			Fx.tracer(game.world, muzzle, hit, Color(2.0, 1.4, 0.7), 0.09, 0.12)
+			Fx.explosion(game.world, hit, 1.1)
 	target.take_damage(damage, team)
 
 
 func _build_visual() -> void:
-	var steel := Mats.solid(Color(0.4, 0.42, 0.45), 0.6, 0.4)
-	var dark := Mats.solid(Color(0.14, 0.15, 0.16), 0.5, 0.5)
+	var concrete := Assets.pbr("concrete_wall_008", 0.5)
+	var armor := Assets.painted_metal(Color(0.42, 0.43, 0.4), 0.9, 0.7)
+	var dark := Assets.pbr("rusty_metal_02", 1.2, Color(0.35, 0.35, 0.35), 1.0)
 	var accent := Mats.team(team)
+	var big := kind == "cannon"
+	var r := 0.85 if big else 0.7
+	Mats.add(self, Mats.cylinder(r, r + 0.1, 0.45), concrete, Vector3(0, 0.22, 0))
+	# Ring of sandbags around the emplacement.
+	var bag := Mats.solid(Color(0.56, 0.49, 0.37), 0.0, 1.0)
+	var bags := 12 if big else 10
+	var ring_r := r + 0.22
+	for i in bags:
+		var a := TAU * i / bags
+		var caps := CapsuleMesh.new()
+		caps.radius = 0.13
+		caps.height = 0.5
+		caps.radial_segments = 8
+		caps.rings = 2
+		Mats.add(self, caps, bag, Vector3(cos(a) * ring_r, 0.12, sin(a) * ring_r), Vector3(90, -rad_to_deg(a), 0))
 	_head = Node3D.new()
 	add_child(_head)
 	match kind:
 		"gun":
-			Mats.add(self, Mats.cylinder(0.6, 0.75, 0.5), steel, Vector3(0, 0.25, 0))
 			_head.position = Vector3(0, 0.75, 0)
-			Mats.add(_head, Mats.box(Vector3(0.8, 0.45, 0.8)), accent)
-			for x in [-0.15, 0.15]:
-				Mats.add(_head, Mats.cylinder(0.06, 0.06, 0.9), dark, Vector3(x, 0.02, -0.75), Vector3(90, 0, 0))
-				_muzzles.append(Vector3(x, 0.02, -1.2))
+			Mats.add(_head, Mats.cylinder(0.32, 0.38, 0.2), dark, Vector3(0, -0.2, 0))
+			Mats.add(_head, Mats.box(Vector3(0.75, 0.4, 0.7)), armor)
+			Mats.add(_head, Mats.box(Vector3(0.9, 0.5, 0.06)), armor, Vector3(0, 0.05, -0.38), Vector3(-12, 0, 0))
+			Mats.add(_head, Mats.box(Vector3(0.77, 0.05, 0.14)), accent, Vector3(0, 0.2, 0.18))
+			for x in [-0.14, 0.14]:
+				Mats.add(_head, Mats.cylinder(0.045, 0.05, 0.95), dark, Vector3(x, 0.02, -0.8), Vector3(90, 0, 0))
+				_muzzles.append(Vector3(x, 0.02, -1.28))
 		"aa":
-			Mats.add(self, Mats.cylinder(0.6, 0.75, 0.6), steel, Vector3(0, 0.3, 0))
 			_head.position = Vector3(0, 0.9, 0)
-			Mats.add(_head, Mats.box(Vector3(0.7, 0.35, 0.6)), accent)
-			for x in [-0.5, 0.5]:
-				Mats.add(_head, Mats.box(Vector3(0.32, 0.36, 0.9)), dark, Vector3(x, 0.05, -0.1))
-				Mats.add(_head, Mats.box(Vector3(0.2, 0.2, 0.05)), Mats.glow(Color(1.0, 0.5, 0.2), 3.0), Vector3(x, 0.05, -0.57), Vector3.ZERO, false)
+			Mats.add(_head, Mats.cylinder(0.3, 0.36, 0.25), dark, Vector3(0, -0.25, 0))
+			Mats.add(_head, Mats.box(Vector3(0.6, 0.38, 0.55)), armor)
+			Mats.add(_head, Mats.box(Vector3(0.62, 0.05, 0.12)), accent, Vector3(0, 0.2, 0.15))
+			for x in [-0.48, 0.48]:
+				Mats.add(_head, Mats.box(Vector3(0.34, 0.36, 0.85)), armor, Vector3(x, 0.05, -0.1))
+				for t in 4:
+					var off := Vector3(x + (t % 2 - 0.5) * 0.15, 0.05 + (t / 2 - 0.5) * 0.15, -0.53)
+					Mats.add(_head, Mats.cylinder(0.055, 0.055, 0.04), Mats.solid(Color(0.05, 0.05, 0.05)), off, Vector3(90, 0, 0), false)
 				_muzzles.append(Vector3(x, 0.05, -0.6))
+			Mats.add(_head, Mats.cylinder(0.22, 0.05, 0.08), armor, Vector3(0, 0.38, 0.15), Vector3(-30, 0, 0))
 			_head.rotation.x = deg_to_rad(30)
 		"cannon":
-			Mats.add(self, Mats.cylinder(0.8, 0.95, 0.6), steel, Vector3(0, 0.3, 0))
 			_head.position = Vector3(0, 0.95, 0)
-			Mats.add(_head, Mats.box(Vector3(1.1, 0.6, 1.2)), accent)
-			Mats.add(_head, Mats.cylinder(0.13, 0.16, 1.6), dark, Vector3(0, 0.05, -1.25), Vector3(90, 0, 0))
-			Mats.add(_head, Mats.cylinder(0.18, 0.18, 0.25), dark, Vector3(0, 0.05, -2.0), Vector3(90, 0, 0))
-			_muzzles.append(Vector3(0, 0.05, -2.15))
+			Mats.add(_head, Mats.cylinder(0.45, 0.5, 0.25), dark, Vector3(0, -0.3, 0))
+			Mats.add(_head, Mats.box(Vector3(1.1, 0.55, 1.2)), armor)
+			Mats.add(_head, Mats.prism(Vector3(1.1, 0.4, 0.55)), armor, Vector3(0, 0.0, -0.7), Vector3(-90, 0, 0))
+			Mats.add(_head, Mats.box(Vector3(1.12, 0.05, 0.18)), accent, Vector3(0, 0.28, 0.3))
+			Mats.add(_head, Mats.cylinder(0.12, 0.15, 1.7), dark, Vector3(0, 0.05, -1.4), Vector3(90, 0, 0))
+			Mats.add(_head, Mats.cylinder(0.17, 0.17, 0.28), dark, Vector3(0, 0.05, -2.25), Vector3(90, 0, 0))
+			_muzzles.append(Vector3(0, 0.05, -2.4))

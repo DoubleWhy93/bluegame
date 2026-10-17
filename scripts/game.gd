@@ -7,6 +7,7 @@ extends Node
 ##   --shot=PATH          save a screenshot to PATH and quit
 ##   --shot-at=SECONDS    game time to take the screenshot at (default 3)
 ##   --quit-at=SECONDS    quit autoplay after this much game time (default 900)
+##   --zoom=N, --look=X,Z camera zoom and ground point to look at (for screenshots)
 
 const LEVEL_PATH := "res://levels/level_01.json"
 
@@ -40,8 +41,8 @@ var _report_timer := 0.0
 var _shot_path := ""
 var _shot_at := 3.0
 var _quit_at := 900.0
-var _water_mesh: PlaneMesh
-var _water_mat: ShaderMaterial
+var _zoom := -1.0
+var _look: Variant = null
 
 
 func _ready() -> void:
@@ -53,6 +54,10 @@ func _ready() -> void:
 	add_child(world)
 	_build_terrain()
 	_spawn_buildings()
+	var terrain := Terrain.new()
+	terrain.name = "Terrain"
+	world.add_child(terrain)
+	terrain.build(self)
 	gold[Team.PLAYER] = float(level.start_gold.player)
 	gold[Team.ENEMY] = float(level.start_gold.enemy)
 
@@ -62,6 +67,11 @@ func _ready() -> void:
 	camera_rig.bounds = Rect2(Vector2.ZERO, Vector2(map_size) * Defs.TILE)
 	var hq_pos := team_hq_position(Team.PLAYER)
 	camera_rig.position = Vector3(hq_pos.x + 14.0, 0.0, hq_pos.z)
+	if _look != null:
+		camera_rig.position = _look
+	if _zoom > 0.0:
+		camera_rig.zoom = _zoom
+		camera_rig.target_zoom = _zoom
 
 	ais[Team.ENEMY] = _make_ai(Team.ENEMY)
 	if autoplay:
@@ -84,6 +94,11 @@ func _parse_args() -> void:
 			_shot_at = arg.trim_prefix("--shot-at=").to_float()
 		elif arg.begins_with("--quit-at="):
 			_quit_at = arg.trim_prefix("--quit-at=").to_float()
+		elif arg.begins_with("--zoom="):
+			_zoom = arg.trim_prefix("--zoom=").to_float()
+		elif arg.begins_with("--look="):
+			var xz := arg.trim_prefix("--look=").split(",")
+			_look = Vector3(xz[0].to_float(), 0.0, xz[1].to_float())
 
 
 func _load_level(path: String) -> Dictionary:
@@ -152,38 +167,52 @@ func _take_screenshot() -> void:
 # --- World setup -----------------------------------------------------------
 
 func _setup_environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.16, 0.27, 0.45)
-	sky_mat.sky_horizon_color = Color(0.62, 0.68, 0.75)
-	sky_mat.ground_bottom_color = Color(0.1, 0.1, 0.12)
-	sky_mat.ground_horizon_color = Color(0.5, 0.52, 0.55)
+	# Real sky photo (HDRI) drives ambient light and reflections.
+	var sky_mat := PanoramaSkyMaterial.new()
+	sky_mat.panorama = load(Assets.HDRI)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.6
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.ambient_light_energy = 0.9
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.05
 	env.glow_enabled = true
-	env.glow_intensity = 0.7
-	env.glow_bloom = 0.08
+	env.glow_intensity = 0.4
+	env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 1.2
 	env.ssao_enabled = true
+	env.ssao_radius = 1.6
+	env.ssao_intensity = 1.6
+	env.ssil_enabled = true
+	env.ssr_enabled = true
 	env.fog_enabled = true
-	env.fog_density = 0.003
-	env.fog_light_color = Color(0.55, 0.6, 0.68)
+	env.fog_light_color = Color(0.72, 0.78, 0.86)
+	env.fog_density = 0.0025
+	env.fog_aerial_perspective = 0.4
+	env.adjustment_enabled = true
+	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -38, 0)
-	sun.light_energy = 1.3
-	sun.light_color = Color(1.0, 0.95, 0.88)
+	sun.rotation_degrees = Vector3(-48, -32, 0)
+	sun.light_energy = 1.6
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_angular_distance = 0.6
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 140.0
+	sun.shadow_blur = 1.2
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
 
 
+## Walkability only; the visuals are built by Terrain once buildings are placed.
 func _build_terrain() -> void:
 	var rows: Array = level.map
 	map_size = Vector2i(String(rows[0]).length(), rows.size())
@@ -191,68 +220,11 @@ func _build_terrain() -> void:
 	astar.cell_size = Vector2.ONE
 	astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	astar.update()
-
-	var center := Vector3(map_size.x, 0.0, map_size.y) * Defs.TILE * 0.5
-	var skirt := PlaneMesh.new()
-	skirt.size = Vector2(map_size) * Defs.TILE + Vector2(200, 200)
-	Mats.add(world, skirt, Mats.solid(Color(0.16, 0.18, 0.15), 0.0, 1.0), center + Vector3.DOWN * 0.05)
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(map_size) * Defs.TILE
-	var ground_mat := ShaderMaterial.new()
-	ground_mat.shader = load("res://shaders/ground.gdshader")
-	Mats.add(world, plane, ground_mat, center)
-
-	_water_mesh = PlaneMesh.new()
-	_water_mesh.size = Vector2.ONE * Defs.TILE
-	_water_mat = ShaderMaterial.new()
-	_water_mat.shader = load("res://shaders/water.gdshader")
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
 	for y in map_size.y:
 		var row: String = rows[y]
 		for x in map_size.x:
-			var c := Vector2i(x, y)
-			match row[x]:
-				"#":
-					astar.set_point_solid(c, true)
-					_add_rock(c, rng)
-				"~":
-					astar.set_point_solid(c, true)
-					_add_water(c)
-				"=":
-					_add_water(c)
-					_add_bridge(c)
-
-
-func _add_rock(c: Vector2i, rng: RandomNumberGenerator) -> void:
-	var base := Defs.cell_to_world(c)
-	for i in rng.randi_range(1, 3):
-		var h := rng.randf_range(0.8, 2.4)
-		var s := Vector3(rng.randf_range(0.9, 1.9), h, rng.randf_range(0.9, 1.9))
-		var off := Vector3(rng.randf_range(-0.4, 0.4), h * 0.5 - 0.1, rng.randf_range(-0.4, 0.4))
-		var shade := rng.randf_range(0.28, 0.4)
-		Mats.add(world, Mats.box(s), Mats.solid(Color(shade, shade * 0.95, shade * 0.88), 0.0, 0.95), base + off,
-				Vector3(rng.randf_range(-8, 8), rng.randf() * 90.0, rng.randf_range(-8, 8)))
-
-
-func _add_water(c: Vector2i) -> void:
-	Mats.add(world, _water_mesh, _water_mat, Defs.cell_to_world(c) + Vector3.UP * 0.02, Vector3.ZERO, false)
-
-
-func _add_bridge(c: Vector2i) -> void:
-	var p := Defs.cell_to_world(c)
-	Mats.add(world, Mats.box(Vector3(Defs.TILE, 0.12, Defs.TILE * 0.96)), Mats.solid(Color(0.42, 0.36, 0.3), 0.1, 0.85), p + Vector3.UP * 0.04)
-	for dz: int in [-1, 1]:
-		if not _is_bridge(c + Vector2i(0, dz)):
-			Mats.add(world, Mats.box(Vector3(Defs.TILE, 0.3, 0.1)), Mats.solid(Color(0.3, 0.3, 0.32), 0.6, 0.4), p + Vector3(0, 0.25, dz * 0.9))
-
-
-func _is_bridge(c: Vector2i) -> bool:
-	if not in_bounds(c):
-		return false
-	var row: String = level.map[c.y]
-	return row[c.x] == "="
+			if row[x] == "#" or row[x] == "~":
+				astar.set_point_solid(Vector2i(x, y), true)
 
 
 func _spawn_buildings() -> void:

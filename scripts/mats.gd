@@ -32,7 +32,7 @@ static func glow(color: Color, energy := 3.0) -> StandardMaterial3D:
 static func team(team_id: int) -> StandardMaterial3D:
 	var key := "team:%d" % team_id
 	if not _cache.has(key):
-		_cache[key] = team_accent(Team.color(team_id))
+		_cache[key] = team_accent(Team.color(team_id).darkened(0.2))
 	return _cache[key]
 
 

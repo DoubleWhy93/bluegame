@@ -117,25 +117,42 @@ func _attack_spot(e: Entity) -> Vector3:
 
 
 func _fire(target: Entity) -> void:
-	var color := Team.color(team).lightened(0.4)
+	var c := Team.color(team).lightened(0.3)
 	var hit := target.aim_point()
-	Fx.tracer(game.world, global_position + Vector3.DOWN * 0.4, hit, color, 0.12)
-	Fx.explosion(game.world, hit, 0.7, color)
+	Fx.tracer(game.world, global_position + Vector3.DOWN * 0.45, hit, Color(c.r * 2.5, c.g * 2.5, c.b * 2.5), 0.07, 0.12)
+	Fx.explosion(game.world, hit, 0.6)
 	target.take_damage(damage, team, true)
 
 
 func _build_visual() -> void:
-	var hull := Mats.solid(Color(0.72, 0.75, 0.8), 0.85, 0.25)
-	var under := Mats.solid(Color(0.25, 0.26, 0.3), 0.7, 0.4)
-	var lights := Mats.glow(Team.color(team), 5.0)
+	var hull := Assets.pbr("metal_plate", 1.4, Color(0.78, 0.8, 0.84), 1.0)
+	var under := Assets.pbr("rusty_metal_02", 1.4, Color(0.3, 0.31, 0.34), 1.0)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Team.color(team).lerp(Color(0.1, 0.12, 0.15), 0.6)
+	glass.albedo_color.a = 0.75
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.metallic = 0.3
+	glass.roughness = 0.05
+	glass.emission_enabled = true
+	glass.emission = Team.color(team)
+	glass.emission_energy_multiplier = 0.25
+	var lights := Mats.glow(Team.color(team), 6.0)
 	_body = Node3D.new()
 	add_child(_body)
-	Mats.add(_body, Mats.cylinder(1.0, 1.5, 0.3, 32), hull)
-	Mats.add(_body, Mats.cylinder(1.5, 0.8, 0.25, 32), under, Vector3(0, -0.27, 0))
-	Mats.add(_body, Mats.sphere(0.65, true), Mats.glow(Team.color(team).lightened(0.4), 0.6), Vector3(0, 0.15, 0))
-	Mats.add(_body, Mats.cylinder(0.35, 0.35, 0.06), Mats.glow(Team.color(team), 4.0), Vector3(0, -0.42, 0), Vector3.ZERO, false)
+	Mats.add(_body, Mats.cylinder(1.0, 1.5, 0.28, 48), hull)
+	Mats.add(_body, Mats.cylinder(1.52, 1.52, 0.06, 48), under, Vector3(0, -0.15, 0))
+	Mats.add(_body, Mats.cylinder(1.5, 0.75, 0.28, 48), under, Vector3(0, -0.32, 0))
+	Mats.add(_body, Mats.cylinder(0.75, 0.9, 0.12, 32), hull, Vector3(0, 0.19, 0))
+	Mats.add(_body, Mats.sphere(0.62, true), glass, Vector3(0, 0.24, 0))
+	Mats.add(_body, Mats.cylinder(0.32, 0.32, 0.05), Mats.glow(Team.color(team), 3.0), Vector3(0, -0.47, 0), Vector3.ZERO, false)
 	_spinner = Node3D.new()
 	_body.add_child(_spinner)
-	for i in 8:
-		var a := i * TAU / 8.0
-		Mats.add(_spinner, Mats.sphere(0.09), lights, Vector3(cos(a) * 1.42, -0.05, sin(a) * 1.42), Vector3.ZERO, false)
+	for i in 10:
+		var a := i * TAU / 10.0
+		Mats.add(_spinner, Mats.sphere(0.07), lights, Vector3(cos(a) * 1.5, -0.12, sin(a) * 1.5), Vector3.ZERO, false)
+	var glow := OmniLight3D.new()
+	glow.light_color = Team.color(team)
+	glow.light_energy = 0.8
+	glow.omni_range = 3.5
+	glow.position = Vector3(0, -0.6, 0)
+	_body.add_child(glow)

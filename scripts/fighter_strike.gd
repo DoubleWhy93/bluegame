@@ -43,7 +43,7 @@ func _impact() -> void:
 func _build_jet(color: Color) -> Node3D:
 	var jet := Node3D.new()
 	add_child(jet)
-	var metal := Mats.solid(Color(0.75, 0.78, 0.82), 0.7, 0.3)
+	var metal := Assets.pbr("metal_plate", 1.5, Color(0.55, 0.58, 0.6), 0.8)
 	Mats.add(jet, Mats.box(Vector3(0.35, 0.3, 2.2)), metal)
 	Mats.add(jet, Mats.prism(Vector3(2.6, 0.06, 0.9)), metal, Vector3(0, 0, 0.2), Vector3(-90, 0, 0))
 	Mats.add(jet, Mats.box(Vector3(0.9, 0.06, 0.35)), metal, Vector3(0, 0.05, 0.95))

@@ -4,6 +4,7 @@ extends Unit
 
 var _hull: Node3D
 var _head: Node3D
+var _muzzle: Node3D
 var _repath := 0.0
 var _ai_timer := 0.0
 
@@ -103,26 +104,40 @@ func _update_movement(delta: float) -> void:
 
 
 func _fire(target: Entity) -> void:
-	var muzzle := _head.to_global(Vector3(0, 0.05, -1.3))
+	var muzzle := _muzzle.global_position
 	var hit := target.aim_point()
-	Fx.tracer(game.world, muzzle, hit, Team.color(team).lightened(0.5), 0.08)
+	Fx.muzzle_flash(game.world, muzzle, 0.9)
+	Fx.tracer(game.world, muzzle, hit)
 	Fx.explosion(game.world, hit, 0.5)
 	target.take_damage(damage, team)
 
 
+## Camouflage paint per side; team colour is kept for markings so the two sides stay readable.
+func _camo() -> Color:
+	return Color(0.36, 0.4, 0.28) if team == Team.PLAYER else Color(0.66, 0.55, 0.38)
+
+
+## Blender model (tools/blender/tank.py). Its placeholder materials are swapped by name for PBR ones here.
+const MODEL := "res://assets/blender/tank.glb"
+
+
 func _build_visual() -> void:
-	var dark := Mats.solid(Color(0.13, 0.13, 0.14), 0.3, 0.7)
-	var body := Mats.solid(Color(0.36, 0.38, 0.34), 0.5, 0.5)
-	var accent := Mats.team(team)
-	_hull = Node3D.new()
-	add_child(_hull)
-	Mats.add(_hull, Mats.box(Vector3(1.2, 0.45, 1.7)), body, Vector3(0, 0.48, 0))
-	Mats.add(_hull, Mats.box(Vector3(1.0, 0.08, 1.3)), accent, Vector3(0, 0.74, 0.05))
-	for x in [-0.68, 0.68]:
-		Mats.add(_hull, Mats.box(Vector3(0.32, 0.42, 1.9)), dark, Vector3(x, 0.24, 0))
-	Mats.add(_hull, Mats.box(Vector3(0.9, 0.1, 0.1)), Mats.glow(Color(1.0, 0.95, 0.7), 3.0), Vector3(0, 0.55, -0.86), Vector3.ZERO, false)
-	_head = Node3D.new()
-	_head.position = Vector3(0, 0.88, 0)
-	add_child(_head)
-	Mats.add(_head, Mats.box(Vector3(0.75, 0.32, 0.85)), accent)
-	Mats.add(_head, Mats.cylinder(0.07, 0.08, 1.1), dark, Vector3(0, 0.03, -0.8), Vector3(90, 0, 0))
+	var mats := {
+		"Paint": Assets.painted_metal(_camo(), 1.6),
+		"Metal": Assets.pbr("rusty_metal_02", 2.0, Color(0.32, 0.31, 0.3), 1.0),
+		"Track": Assets.pbr("metal_grate_rusty", 3.0, Color(0.3, 0.28, 0.26), 1.0),
+		"Rubber": Mats.solid(Color(0.06, 0.06, 0.06), 0.0, 0.9),
+		"Canvas": Mats.solid(Color(0.32, 0.31, 0.22), 0.0, 1.0),
+		"Light": Mats.glow(Color(1.0, 0.95, 0.8), 2.0),
+		"TeamMark": Mats.team(team),
+	}
+	var model := (load(MODEL) as PackedScene).instantiate() as Node3D
+	add_child(model)
+	_hull = model.get_node("Hull")
+	_head = model.get_node("Turret")
+	_muzzle = _head.find_child("Muzzle")
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i)
+			if src != null and mats.has(src.resource_name):
+				mi.set_surface_override_material(i, mats[src.resource_name])
