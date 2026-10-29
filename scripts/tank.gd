@@ -99,7 +99,7 @@ func receive_shell(amount: float, shell_pen: float, attacker_team: int, from: Ve
 
 
 func _set_path(c: Vector2i) -> void:
-	waypoints = game.find_path(global_position, c)
+	waypoints = game.find_path(global_position, game.claim_cell(self, c))
 	waypoint_index = 0
 
 
@@ -130,7 +130,7 @@ func _update_movement(delta: float) -> void:
 			waypoint_index += 1
 		else:
 			vel = to.normalized() * move_speed
-	var push := game.separation(self) * 3.0
+	var push := game.separation(self) * 6.0
 	var next := global_position + (vel + push) * delta
 	next.y = 0.0
 	# Never let separation shove a tank into rocks, water or buildings.

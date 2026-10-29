@@ -23,6 +23,8 @@ var buildings: Array[Building] = []
 var turrets: Array[Turret] = []
 var units: Array[Unit] = []
 var selection: Array[Unit] = []
+## Destination cell -> the tank heading there, so tanks sent to the same spot fan out instead of stacking.
+var _claims := {}
 var ais := {}
 var game_over := false
 var autoplay := false
@@ -263,6 +265,47 @@ func formation_cells(center: Vector2i, n: int) -> Array[Vector2i]:
 	return result
 
 
+## Reserve a destination near `c` for tank `t`: the closest walkable cell no other tank is heading to,
+## preferring cells without claimed neighbours so parked tanks don't sit bumper to bumper.
+func claim_cell(t: Tank, c: Vector2i) -> Vector2i:
+	release_claim(t)
+	c = nearest_free_cell(c)
+	var best := c
+	var best_s := INF
+	for dy in range(-4, 5):
+		for dx in range(-4, 5):
+			var n := c + Vector2i(dx, dy)
+			if not is_walkable(n) or _claimed_by_other(n, t):
+				continue
+			var crowd := 0
+			for ny in range(-1, 2):
+				for nx in range(-1, 2):
+					if (nx != 0 or ny != 0) and _claimed_by_other(n + Vector2i(nx, ny), t):
+						crowd += 1
+			var s := Vector2(dx, dy).length() + crowd * 0.9
+			if s < best_s:
+				best_s = s
+				best = n
+	_claims[best] = t
+	return best
+
+
+func release_claim(t: Tank) -> void:
+	for k: Vector2i in _claims.keys():
+		if _claims[k] == t:
+			_claims.erase(k)
+
+
+func _claimed_by_other(c: Vector2i, t: Tank) -> bool:
+	if not _claims.has(c):
+		return false
+	var o: Variant = _claims[c]
+	if not is_instance_valid(o) or not (o as Tank).is_alive():
+		_claims.erase(c)
+		return false
+	return o != t
+
+
 ## Push vector keeping units of the same layer (ground/air) from stacking.
 func separation(u: Unit) -> Vector3:
 	var push := Vector3.ZERO
@@ -310,6 +353,8 @@ func on_entity_destroyed(e: Entity) -> void:
 	if e is Unit:
 		units.erase(e)
 		selection.erase(e)
+		if e is Tank:
+			release_claim(e as Tank)
 	elif e is Turret:
 		turrets.erase(e)
 		astar.set_point_solid((e as Turret).cell, false)
