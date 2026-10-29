@@ -39,6 +39,12 @@ func take_damage(amount: float, attacker_team: int, from_air := false) -> void:
 		_on_depleted(attacker_team)
 
 
+## A shell landed on this entity. Only tanks have armour; everything else takes the full hit.
+func receive_shell(amount: float, _pen: float, attacker_team: int, _from: Vector3) -> void:
+	Fx.explosion(game.world, aim_point(), 0.6)
+	take_damage(amount, attacker_team)
+
+
 func _on_depleted(_attacker_team: int) -> void:
 	hp = 0.0
 	Fx.explosion(game.world, aim_point(), explosion_size)

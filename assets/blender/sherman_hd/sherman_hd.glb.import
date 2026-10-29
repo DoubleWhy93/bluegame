@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://depxm5f0ptedb"
-path="res://.godot/imported/tank.glb-cb19dfa7aa27cca24e63779b5a3e260c.scn"
+uid="uid://cmltp1d0bepra"
+path="res://.godot/imported/sherman_hd.glb-b51c5fb2bb343196fe3f47b6825a082c.scn"
 
 [deps]
 
-source_file="res://assets/blender/tank.glb"
-dest_files=["res://.godot/imported/tank.glb-cb19dfa7aa27cca24e63779b5a3e260c.scn"]
+source_file="res://assets/blender/sherman_hd/sherman_hd.glb"
+dest_files=["res://.godot/imported/sherman_hd.glb-b51c5fb2bb343196fe3f47b6825a082c.scn"]
 
 [params]
 

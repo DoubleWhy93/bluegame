@@ -16,6 +16,7 @@ const ROCKS := {
 }
 
 var game: Game
+var _fields: Array[Rect2i] = []
 var _rows: Array
 var _mask: Image
 var _rng := RandomNumberGenerator.new()
@@ -37,6 +38,8 @@ func build(p_game: Game) -> void:
 				"=":
 					_add_bridge(c)
 	_scatter_scenery()
+	_plant_hedges()
+	_scatter_grass()
 
 
 func _char(c: Vector2i) -> String:
@@ -60,11 +63,12 @@ func _build_mask() -> void:
 	# Worn ground around buildings, and dirt roads connecting them (a minimum spanning tree).
 	for b in game.buildings:
 		for c in game.cells_around(b):
-			_paint(c, 2, 0.75)
+			_paint(c, 2, 0.55)
 		for x in b.size.x:
 			for y in b.size.y:
 				_paint(b.cell + Vector2i(x, y), 2, 1.0)
 	_paint_roads()
+	_plan_fields()
 	for i in 4:
 		_blur()
 
@@ -137,10 +141,11 @@ func _build_ground() -> void:
 	mat.set_shader_parameter("mask_tex", ImageTexture.create_from_image(_mask))
 	mat.set_shader_parameter("map_size_world", map_world)
 	mat.set_shader_parameter("noise_tex", _noise_texture(512, 0.01, false))
-	for pair: Array in [["grass", "aerial_grass_rock"], ["dirt", "dirt_aerial_02"], ["rock", "aerial_rocks_02"], ["sand", "coast_sand_01"]]:
+	for pair: Array in [["grass", "leafy_grass"], ["mud", "muddy_tracks"], ["wet", "mud_forest"], ["field", "farm_furrows"]]:
 		mat.set_shader_parameter(pair[0] + "_diff", Assets.texture(pair[1], "diff"))
 		mat.set_shader_parameter(pair[0] + "_nor", Assets.texture(pair[1], "nor"))
 		mat.set_shader_parameter(pair[0] + "_arm", Assets.texture(pair[1], "arm"))
+	mat.set_shader_parameter("grass2_diff", Assets.texture("grass_ground", "diff"))
 	var ground := Mats.add(self, plane, mat, Vector3(map_world.x * 0.5, 0.0, map_world.y * 0.5))
 	ground.name = "Ground"
 	# The plane is displaced in the shader; give it generous bounds so it never gets culled.
@@ -227,3 +232,211 @@ func _scatter_scenery() -> void:
 		else:
 			Assets.place(self, "rock_09", pos, _rng.randf_range(2.0, 4.0), _rng.randf() * 360.0)
 		placed += 1
+
+
+# --- Fields, hedgerows, grass ------------------------------------------------
+
+## Ploughed fields in open ground, mirrored for both sides of the map.
+func _plan_fields() -> void:
+	var near_building := {}
+	for b in game.buildings:
+		for c in game.cells_around(b):
+			near_building[c] = true
+		for x in b.size.x:
+			for y in b.size.y:
+				near_building[b.cell + Vector2i(x, y)] = true
+	var half := game.map_size.x / 2
+	for attempt in 800:
+		if _fields.size() >= 6:
+			break
+		var size := Vector2i(_rng.randi_range(3, 6), _rng.randi_range(3, 4))
+		var pos := Vector2i(_rng.randi_range(1, half - size.x - 2), _rng.randi_range(1, game.map_size.y - size.y - 1))
+		var rect := Rect2i(pos, size)
+		var mirror := Rect2i(game.map_size - pos - size, size)
+		if _field_ok(rect, near_building) and _field_ok(mirror, near_building):
+			_fields.append(rect)
+			_fields.append(mirror)
+	for r in _fields:
+		for y in range(r.position.y, r.end.y):
+			for x in range(r.position.x, r.end.x):
+				_paint(Vector2i(x, y), 1, 1.0)
+
+
+func _field_ok(rect: Rect2i, near_building: Dictionary) -> bool:
+	for other in _fields:
+		if other.grow(1).intersects(rect):
+			return false
+	for y in range(rect.position.y - 1, rect.end.y + 1):
+		for x in range(rect.position.x - 1, rect.end.x + 1):
+			var c := Vector2i(x, y)
+			if _char(c) != "." or near_building.has(c) or not game.is_walkable(c):
+				return false
+	return true
+
+
+## Hedgerows (bocage) around each field, with a gap for a gate and openings where roads pass.
+## Dense rows of lumpy foliage blobs, drawn as one MultiMesh.
+func _plant_hedges() -> void:
+	var transforms: Array[Transform3D] = []
+	var tints: Array[Color] = []
+	for r in _fields:
+		var world := Rect2(Vector2(r.position) * Defs.TILE, Vector2(r.size) * Defs.TILE).grow(-0.25)
+		var gate_side := _rng.randi() % 4
+		var corners := [world.position, Vector2(world.end.x, world.position.y), world.end, Vector2(world.position.x, world.end.y)]
+		for side in 4:
+			var a: Vector2 = corners[side]
+			var b: Vector2 = corners[(side + 1) % 4]
+			var steps := int(a.distance_to(b) / 0.3)
+			for i in steps + 1:
+				var t := float(i) / maxf(steps, 1)
+				if side == gate_side and absf(t - 0.5) < 0.15:
+					continue
+				var p := a.lerp(b, t)
+				var road := _mask.get_pixel(clampi(int(p.x / Defs.TILE * MASK_RES), 0, _mask.get_width() - 1), clampi(int(p.y / Defs.TILE * MASK_RES), 0, _mask.get_height() - 1)).b
+				if road > 0.45:
+					continue
+				var size := Vector3(_rng.randf_range(0.4, 0.7), _rng.randf_range(0.45, 0.9), _rng.randf_range(0.4, 0.7))
+				var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(size)
+				var pos := Vector3(p.x + _rng.randf_range(-0.22, 0.22), size.y * _rng.randf_range(0.2, 0.5), p.y + _rng.randf_range(-0.22, 0.22))
+				transforms.append(Transform3D(basis, pos))
+				var v := _rng.randf_range(0.8, 1.15)
+				tints.append(Color(v * _rng.randf_range(0.9, 1.05), v, v * 0.9))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = _bush_mesh()
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+		mm.set_instance_color(i, tints[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Hedges"
+	mmi.multimesh = mm
+	mmi.material_override = _foliage_material()
+	add_child(mmi)
+
+
+## A lumpy sphere: an icosphere-like SphereMesh pushed in and out by noise.
+func _bush_mesh() -> ArrayMesh:
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.5
+	sphere.height = 1.0
+	sphere.radial_segments = 14
+	sphere.rings = 8
+	var arrays := sphere.get_mesh_arrays()
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var noise := FastNoiseLite.new()
+	noise.seed = 7
+	noise.frequency = 3.0
+	for i in verts.size():
+		var v := verts[i]
+		verts[i] = v * (1.0 + noise.get_noise_3dv(v * 2.0) * 0.5)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+func _foliage_material() -> StandardMaterial3D:
+	var noise := FastNoiseLite.new()
+	noise.frequency = 0.08
+	noise.fractal_octaves = 3
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	ramp.colors = PackedColorArray([Color(0.07, 0.1, 0.035), Color(0.17, 0.24, 0.08), Color(0.33, 0.38, 0.15)])
+	var albedo := NoiseTexture2D.new()
+	albedo.width = 256
+	albedo.height = 256
+	albedo.seamless = true
+	albedo.noise = noise
+	albedo.color_ramp = ramp
+	var normal := NoiseTexture2D.new()
+	normal.width = 256
+	normal.height = 256
+	normal.seamless = true
+	normal.noise = noise
+	normal.as_normal_map = true
+	normal.bump_strength = 10.0
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = albedo
+	m.normal_enabled = true
+	m.normal_texture = normal
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 0.85
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * 0.9
+	m.backlight_enabled = true
+	m.backlight = Color(0.15, 0.2, 0.05)
+	return m
+
+
+## Thousands of small grass clumps in one MultiMesh, kept off roads, fields, water and building pads.
+func _scatter_grass() -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _grass_clump_mesh()
+	var transforms: Array[Transform3D] = []
+	var tints: Array[Color] = []
+	var map_world := Vector2(game.map_size) * Defs.TILE
+	var pad := {}
+	for b in game.buildings:
+		for x in b.size.x:
+			for y in b.size.y:
+				pad[b.cell + Vector2i(x, y)] = true
+	for i in 45000:
+		var p := Vector2(_rng.randf() * map_world.x, _rng.randf() * map_world.y)
+		var c := Vector2i(floori(p.x / Defs.TILE), floori(p.y / Defs.TILE))
+		if _char(c) != "." or pad.has(c):
+			continue
+		var m := _mask.get_pixel(clampi(int(p.x / Defs.TILE * MASK_RES), 0, _mask.get_width() - 1), clampi(int(p.y / Defs.TILE * MASK_RES), 0, _mask.get_height() - 1))
+		if m.b > 0.3 or m.r > 0.06 or m.g > 0.35:
+			continue
+		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(1.0, _rng.randf_range(0.5, 1.0), 1.0) * _rng.randf_range(0.7, 1.2))
+		transforms.append(Transform3D(basis, Vector3(p.x, 0.0, p.y)))
+		var v := _rng.randf_range(0.8, 1.15)
+		var dry := _rng.randf() < 0.2
+		tints.append(Color(v * (1.15 if dry else 1.0), v, v * (0.75 if dry else 1.0)))
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+		mm.set_instance_custom_data(i, tints[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "Grass"
+	mmi.multimesh = mm
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/grass.gdshader")
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+func _grass_clump_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	for blade in 14:
+		var angle := rng.randf() * TAU
+		var root := Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.0, 0.2)
+		var height := rng.randf_range(0.12, 0.28)
+		var lean := Vector3(cos(angle), 0.0, sin(angle)) * rng.randf_range(0.04, 0.14)
+		var side := Vector3(-sin(angle + 1.2), 0.0, cos(angle + 1.2)) * 0.035
+		var segments := 2
+		var prev_l := root - side
+		var prev_r := root + side
+		for s in range(1, segments + 1):
+			var t := float(s) / segments
+			var center := root + Vector3.UP * height * t + lean * t * t
+			var w := 1.0 - t * 0.85
+			var l := center - side * w
+			var r := center + side * w
+			var t0 := float(s - 1) / segments
+			for v: Array in [[prev_l, t0], [prev_r, t0], [r, t], [prev_l, t0], [r, t], [l, t]]:
+				st.set_color(Color(1, 1, 1, v[1]))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v[0])
+			prev_l = l
+			prev_r = r
+	return st.commit()

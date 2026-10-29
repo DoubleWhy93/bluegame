@@ -177,10 +177,10 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 0.75
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = 1.12
 	env.glow_enabled = true
 	env.glow_intensity = 0.4
 	env.glow_bloom = 0.02
@@ -191,19 +191,28 @@ func _setup_environment() -> void:
 	env.ssil_enabled = true
 	env.ssr_enabled = true
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.72, 0.78, 0.86)
-	env.fog_density = 0.0025
-	env.fog_aerial_perspective = 0.4
+	env.fog_light_color = Color(0.78, 0.76, 0.7)
+	env.fog_density = 0.004
+	env.fog_aerial_perspective = 0.5
+	# Filmic, slightly desaturated war-film grade: cool shadows, warm highlights.
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.06
-	env.adjustment_saturation = 1.05
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 0.88
+	env.adjustment_brightness = 0.98
+	var grade := Gradient.new()
+	grade.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	grade.colors = PackedColorArray([Color(0.0, 0.015, 0.035), Color(0.51, 0.5, 0.46), Color(1.0, 0.97, 0.9)])
+	var lut := GradientTexture1D.new()
+	lut.gradient = grade
+	env.adjustment_color_correction = lut
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48, -32, 0)
-	sun.light_energy = 1.6
-	sun.light_color = Color(1.0, 0.95, 0.86)
+	# Low, warm afternoon sun for long shadows.
+	sun.rotation_degrees = Vector3(-36, -38, 0)
+	sun.light_energy = 1.9
+	sun.light_color = Color(1.0, 0.88, 0.72)
 	sun.light_angular_distance = 0.6
 	sun.shadow_enabled = true
 	sun.shadow_blur = 1.2

@@ -20,6 +20,13 @@ var _end_sub: Label
 
 
 func _ready() -> void:
+	var vignette := ColorRect.new()
+	vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vmat := ShaderMaterial.new()
+	vmat.shader = load("res://shaders/vignette.gdshader")
+	vignette.material = vmat
+	add_child(vignette)
 	var overlay := BarOverlay.new()
 	overlay.game = game
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)

@@ -4,20 +4,20 @@ extends Node3D
 
 const MIN_ZOOM := 14.0
 const MAX_ZOOM := 70.0
-const PITCH_DEG := 56.0
+const PITCH_DEG := 50.0
 const PAN_SPEED := 26.0
 const EDGE := 10.0
 
 var camera: Camera3D
 var bounds := Rect2(0, 0, 80, 48)
-var zoom := 40.0
-var target_zoom := 40.0
+var zoom := 32.0
+var target_zoom := 32.0
 var _dragging := false
 
 
 func _ready() -> void:
 	camera = Camera3D.new()
-	camera.fov = 40.0
+	camera.fov = 36.0
 	camera.far = 500.0
 	add_child(camera)
 	camera.make_current()

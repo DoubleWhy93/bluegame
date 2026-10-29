@@ -62,7 +62,7 @@ func _process(delta: float) -> void:
 		else:
 			current_target = game.pick_target_for_unit(self)
 	_update_movement(delta)
-	if current_target != null and cooldown <= 0.0:
+	if current_target != null and cooldown <= 0.0 and _ready_to_fire(current_target):
 		cooldown = fire_interval
 		_fire(current_target)
 
@@ -77,6 +77,11 @@ func _in_range(e: Entity) -> bool:
 
 func _update_movement(_delta: float) -> void:
 	pass
+
+
+## Units with a traversing weapon return false until it points at the target.
+func _ready_to_fire(_target: Entity) -> bool:
+	return true
 
 
 func _fire(_target: Entity) -> void:

@@ -10,6 +10,7 @@ var damage := 10.0
 var fire_interval := 1.0
 var hits_air := false
 var hits_ground := true
+var pen := 0.0
 var cooldown := 0.0
 var target: Unit = null
 var _head: Node3D
@@ -32,6 +33,7 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
 	fire_interval = def.cooldown
 	hits_air = def.air
 	hits_ground = def.ground
+	pen = def.pen
 	radius = 0.8
 	bar_height = 2.4
 	position = Defs.cell_to_world(cell)
@@ -70,18 +72,28 @@ func _fire() -> void:
 	var hit := target.aim_point()
 	match kind:
 		"gun":
-			Fx.muzzle_flash(game.world, muzzle, 0.6)
-			Fx.tracer(game.world, muzzle, hit)
-			Fx.explosion(game.world, hit, 0.35)
+			Fx.muzzle_flash(game.world, muzzle, 0.7)
+			_shoot_shell(muzzle)
+			return
 		"aa":
 			Fx.muzzle_flash(game.world, muzzle, 0.7)
 			Fx.tracer(game.world, muzzle, hit, Color(2.0, 1.3, 0.6), 0.05)
 			Fx.explosion(game.world, hit, 0.6)
 		"cannon":
-			Fx.muzzle_flash(game.world, muzzle, 1.4)
-			Fx.tracer(game.world, muzzle, hit, Color(2.0, 1.4, 0.7), 0.09, 0.12)
-			Fx.explosion(game.world, hit, 1.1)
+			Fx.muzzle_flash(game.world, muzzle, 1.5)
+			Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
+			_shoot_shell(muzzle)
+			return
 	target.take_damage(damage, team)
+
+
+## Emplaced guns are steadier than tanks: same falloff with range, no penalty for their own movement.
+func _shoot_shell(muzzle: Vector3) -> void:
+	var acc: Dictionary = Defs.ACCURACY
+	var chance := lerpf(float(acc.near), float(acc.far), clampf(target.flat_distance_to(global_position) / attack_range, 0.0, 1.0))
+	if target.is_moving():
+		chance *= float(acc.moving_target)
+	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
 
 
 func _build_visual() -> void:
