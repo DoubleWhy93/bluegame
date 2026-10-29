@@ -124,7 +124,21 @@ if __name__ == "__main__":
     # Turret pass: pivot moved over the anchor point, keeping its height.
     turret.location = (0, 0, turret.location.z)
     render_frames([turret], pivot.z, f"{NAME}_turret", False)
-    with open(os.path.join(OUT, f"{NAME}.txt"), "w") as f:
-        # Turret pivot relative to the hull origin, in Blender metres (x right, y forward, z up).
-        f.write(f"pivot {pivot.x:.4f} {pivot.y:.4f} {pivot.z:.4f}\n")
+    # Sheet metadata for scripts/view/sheet.gd. Pivot: turret pivot relative to the hull origin in Blender
+    # metres (x right, y forward, z up). Muzzle: forward distance from the pivot and height above ground.
+    import json
+
+    muzzle = bpy.data.objects.get("Muzzle")
+    muzzle_m = [0.0, round(pivot.z, 3)]
+    if muzzle is not None:
+        mw = muzzle.matrix_world.translation
+        muzzle_m = [round(mw.y, 3), round(mw.z, 3)]
+    meta = {"frame": [FRAME, FRAME], "frames": DIRS, "per_row": 8, "anchor": [FRAME / 2, FRAME / 2],
+            "pivot": [round(pivot.x, 3), round(pivot.y, 3), round(pivot.z, 3)], "muzzle": muzzle_m, "exhaust": []}
+    meta_path = os.path.join(OUT, f"{NAME}.json")
+    if os.path.exists(meta_path):
+        # Keep hand-authored extras (e.g. exhaust stack positions).
+        meta["exhaust"] = json.load(open(meta_path)).get("exhaust", [])
+    with open(meta_path, "w") as f:
+        json.dump(meta, f)
     print("DONE", NAME, "pivot", tuple(round(v, 3) for v in pivot))

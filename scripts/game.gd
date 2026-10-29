@@ -7,9 +7,11 @@ extends Node
 ##   --shot=PATH          save a screenshot to PATH and quit
 ##   --shot-at=SECONDS    game time to take the screenshot at (default 3)
 ##   --quit-at=SECONDS    quit autoplay after this much game time (default 900)
-##   --zoom=N, --look=X,Z camera zoom and ground point to look at (for screenshots)
+##   --zoom=N, --look=X,Z camera zoom (1 = sprites drawn as rendered) and world point to look at
 
 const LEVEL_PATH := "res://levels/level_01.json"
+## Pre-rendered map for the level (tools/blender/level_map.py), in assets/sprites/.
+const LEVEL_ART := "level_01"
 
 var time := 0.0
 var level: Dictionary = {}
@@ -25,8 +27,10 @@ var ais := {}
 var game_over := false
 var autoplay := false
 
+## Logic-only 3D tree holding the entities (positions in metres); nothing in it is drawn.
 var world: Node3D
-var camera_rig: CameraRig
+## The 2D isometric presentation of the world.
+var view: WorldView
 var hud: Hud
 
 var build_mode := ""
@@ -34,8 +38,6 @@ var strike_mode := false
 var drag_active := false
 var drag_rect := Rect2()
 var _drag_start := Vector2.ZERO
-var _markers: Array[MeshInstance3D] = []
-var _ghost: MeshInstance3D
 var _marker_timer := 0.0
 var _report_timer := 0.0
 var _shot_path := ""
@@ -48,30 +50,25 @@ var _look: Variant = null
 func _ready() -> void:
 	_parse_args()
 	level = _load_level(LEVEL_PATH)
-	_setup_environment()
 	world = Node3D.new()
 	world.name = "World"
 	add_child(world)
 	_build_terrain()
+	view = WorldView.new()
+	view.name = "View"
+	add_child(view)
+	view.setup(self, LEVEL_ART)
 	_spawn_buildings()
-	var terrain := Terrain.new()
-	terrain.name = "Terrain"
-	world.add_child(terrain)
-	terrain.build(self)
 	gold[Team.PLAYER] = float(level.start_gold.player)
 	gold[Team.ENEMY] = float(level.start_gold.enemy)
 
-	camera_rig = CameraRig.new()
-	camera_rig.name = "CameraRig"
-	add_child(camera_rig)
-	camera_rig.bounds = Rect2(Vector2.ZERO, Vector2(map_size) * Defs.TILE)
 	var hq_pos := team_hq_position(Team.PLAYER)
-	camera_rig.position = Vector3(hq_pos.x + 14.0, 0.0, hq_pos.z)
+	view.look_at_world(Vector3(hq_pos.x + 10.0, 0.0, hq_pos.z))
 	if _look != null:
-		camera_rig.position = _look
+		view.look_at_world(_look)
 	if _zoom > 0.0:
-		camera_rig.zoom = _zoom
-		camera_rig.target_zoom = _zoom
+		view.camera.target_zoom = _zoom * IsoCamera.NATIVE
+		view.camera.zoom = Vector2.ONE * view.camera.target_zoom
 
 	ais[Team.ENEMY] = _make_ai(Team.ENEMY)
 	if autoplay:
@@ -166,62 +163,7 @@ func _take_screenshot() -> void:
 
 # --- World setup -----------------------------------------------------------
 
-func _setup_environment() -> void:
-	# Real sky photo (HDRI) drives ambient light and reflections.
-	var sky_mat := PanoramaSkyMaterial.new()
-	sky_mat.panorama = load(Assets.HDRI)
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	sky.radiance_size = Sky.RADIANCE_SIZE_256
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.75
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.12
-	env.glow_enabled = true
-	env.glow_intensity = 0.4
-	env.glow_bloom = 0.02
-	env.glow_hdr_threshold = 1.2
-	env.ssao_enabled = true
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 1.6
-	env.ssil_enabled = true
-	env.ssr_enabled = true
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.78, 0.76, 0.7)
-	env.fog_density = 0.004
-	env.fog_aerial_perspective = 0.5
-	# Filmic, slightly desaturated war-film grade: cool shadows, warm highlights.
-	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.12
-	env.adjustment_saturation = 0.88
-	env.adjustment_brightness = 0.98
-	var grade := Gradient.new()
-	grade.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
-	grade.colors = PackedColorArray([Color(0.0, 0.015, 0.035), Color(0.51, 0.5, 0.46), Color(1.0, 0.97, 0.9)])
-	var lut := GradientTexture1D.new()
-	lut.gradient = grade
-	env.adjustment_color_correction = lut
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	# Low, warm afternoon sun for long shadows.
-	sun.rotation_degrees = Vector3(-36, -38, 0)
-	sun.light_energy = 1.9
-	sun.light_color = Color(1.0, 0.88, 0.72)
-	sun.light_angular_distance = 0.6
-	sun.shadow_enabled = true
-	sun.shadow_blur = 1.2
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.directional_shadow_max_distance = 120.0
-	add_child(sun)
-
-
-## Walkability only; the visuals are built by Terrain once buildings are placed.
+## Walkability from the ASCII map; the visuals are the pre-rendered map.
 func _build_terrain() -> void:
 	var rows: Array = level.map
 	map_size = Vector2i(String(rows[0]).length(), rows.size())
@@ -324,7 +266,7 @@ func formation_cells(center: Vector2i, n: int) -> Array[Vector2i]:
 ## Push vector keeping units of the same layer (ground/air) from stacking.
 func separation(u: Unit) -> Vector3:
 	var push := Vector3.ZERO
-	var min_d := 2.6 if u.is_air else 1.3
+	var min_d := 2.6 if u.is_air else 1.9
 	for o in units:
 		if o == u or o.is_air != u.is_air:
 			continue
@@ -667,41 +609,27 @@ func cancel_modes() -> void:
 	build_mode = ""
 	strike_mode = false
 	_clear_markers()
-	if _ghost:
-		_ghost.visible = false
 	if hud:
 		hud.set_hint("")
 
 
 func _clear_markers() -> void:
-	for m in _markers:
-		m.queue_free()
-	_markers.clear()
+	view.set_build_cells([])
 
 
 func _refresh_markers() -> void:
 	_marker_timer = 0.4
-	_clear_markers()
-	if build_mode == "":
-		return
-	var mat := Mats.glow(Color(0.3, 0.85, 1.0), 0.6)
-	var tile := Mats.box(Vector3(Defs.TILE * 0.8, 0.03, Defs.TILE * 0.8))
-	for c in buildable_cells(Team.PLAYER):
-		_markers.append(Mats.add(world, tile, mat, Defs.cell_to_world(c) + Vector3.UP * 0.04, Vector3.ZERO, false))
+	view.set_build_cells(buildable_cells(Team.PLAYER) if build_mode != "" else [])
 
 
 ## Highlights the cell under the cursor in build mode: green if a turret can go there, red if not.
 func _update_ghost() -> void:
-	if _ghost == null:
-		_ghost = Mats.add(world, Mats.box(Vector3(Defs.TILE * 0.95, 0.06, Defs.TILE * 0.95)), Mats.glow(Color.WHITE), Vector3.ZERO, Vector3.ZERO, false)
-	var gp: Variant = ground_point(get_viewport().get_mouse_position()) if build_mode != "" else null
-	_ghost.visible = gp != null
-	if gp == null:
+	if build_mode == "":
+		view.set_ghost(Vector2i(-1, -1), false)
 		return
-	var c := Defs.world_to_cell(gp)
+	var c := Defs.world_to_cell(ground_point(get_viewport().get_mouse_position()))
 	var ok := can_build_at(Team.PLAYER, c) and float(gold[Team.PLAYER]) >= int(Defs.TURRETS[build_mode].cost)
-	_ghost.position = Defs.cell_to_world(c) + Vector3.UP * 0.06
-	_ghost.material_override = Mats.glow(Color(0.35, 1.0, 0.5) if ok else Color(1.0, 0.3, 0.25), 2.5)
+	view.set_ghost(c, ok)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -749,43 +677,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		drag_rect = Rect2(_drag_start, Vector2.ZERO).expand((event as InputEventMouseMotion).position)
 
 
-func ground_point(mpos: Vector2) -> Variant:
-	var cam := camera_rig.camera
-	return Plane(Vector3.UP, 0.0).intersects_ray(cam.project_ray_origin(mpos), cam.project_ray_normal(mpos))
+func ground_point(mpos: Vector2) -> Vector3:
+	return view.ground_point(mpos)
 
 
 ## The entity under the cursor. With `hostile_to` set, only entities hostile to that team count,
 ## so attack orders aren't swallowed by your own units standing near the target.
 func entity_at_screen(mpos: Vector2, hostile_to := -99) -> Entity:
-	var cam := camera_rig.camera
 	var best: Entity = null
 	var best_d := 34.0
 	for list: Array in [units, turrets]:
 		for e: Entity in list:
 			if hostile_to != -99 and not Team.hostile(hostile_to, e.team):
 				continue
-			var p3 := e.aim_point()
-			if cam.is_position_behind(p3):
-				continue
-			var d := cam.unproject_position(p3).distance_to(mpos)
+			var d := view.to_viewport(e.aim_point()).distance_to(mpos)
 			if d < best_d:
 				best_d = d
 				best = e
 	if best != null:
 		return best
-	var gp: Variant = ground_point(mpos)
-	if gp != null:
-		for b in buildings:
-			if b.flat_distance_to(gp) <= 0.2 and (hostile_to == -99 or Team.hostile(hostile_to, b.team)):
-				return b
+	var gp := ground_point(mpos)
+	for b in buildings:
+		if b.flat_distance_to(gp) <= 0.2 and (hostile_to == -99 or Team.hostile(hostile_to, b.team)):
+			return b
 	return null
 
 
 func _try_place_at(mpos: Vector2) -> void:
-	var gp: Variant = ground_point(mpos)
-	if gp == null:
-		return
-	var c := Defs.world_to_cell(gp)
+	var c := Defs.world_to_cell(ground_point(mpos))
 	if not can_build_at(Team.PLAYER, c):
 		hud.toast("Turrets must touch one of your buildings or turrets, on open ground.", Color(1, 0.8, 0.5))
 	elif not place_turret(Team.PLAYER, build_mode, c):
@@ -797,8 +716,7 @@ func _try_place_at(mpos: Vector2) -> void:
 
 
 func _try_strike_at(mpos: Vector2) -> void:
-	var gp: Variant = ground_point(mpos)
-	if gp != null and call_strike(Team.PLAYER, gp):
+	if call_strike(Team.PLAYER, ground_point(mpos)):
 		cancel_modes()
 
 
@@ -826,14 +744,13 @@ func _finish_selection(mpos: Vector2, additive: bool) -> void:
 	var rect := Rect2(_drag_start, Vector2.ZERO).expand(mpos)
 	if not additive:
 		_clear_selection()
-	var cam := camera_rig.camera
 	if rect.size.length() < 8.0:
 		var best: Unit = null
 		var best_d := 34.0
 		for u in units:
-			if u.team != Team.PLAYER or cam.is_position_behind(u.aim_point()):
+			if u.team != Team.PLAYER:
 				continue
-			var d := cam.unproject_position(u.aim_point()).distance_to(mpos)
+			var d := view.to_viewport(u.aim_point()).distance_to(mpos)
 			if d < best_d:
 				best_d = d
 				best = u
@@ -841,8 +758,7 @@ func _finish_selection(mpos: Vector2, additive: bool) -> void:
 			_select(best)
 		return
 	for u in units:
-		var p3 := u.aim_point()
-		if u.team == Team.PLAYER and not cam.is_position_behind(p3) and rect.has_point(cam.unproject_position(p3)):
+		if u.team == Team.PLAYER and rect.has_point(view.to_viewport(u.aim_point())):
 			_select(u)
 
 
@@ -858,10 +774,7 @@ func _issue_order(mpos: Vector2) -> void:
 				u.move_to(target.global_position)
 		Fx.ring(world, target.global_position + Vector3.UP * 0.15, Color(1.0, 0.35, 0.3), 1.5)
 		return
-	var gp: Variant = ground_point(mpos)
-	if gp == null:
-		return
-	var point: Vector3 = gp
+	var point := ground_point(mpos)
 	var tanks := selection.filter(func(u: Unit) -> bool: return not u.is_air)
 	var cells := formation_cells(Defs.world_to_cell(point), tanks.size())
 	for i in tanks.size():

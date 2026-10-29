@@ -5,28 +5,57 @@ extends Node3D
 var game: Game
 var team := Team.PLAYER
 var point := Vector3.ZERO
-var _marker: MeshInstance3D
+var _marker: Node2D
+var _jet: Sprite2D
+var _shadow: Node2D
+var _pulse := 0.0
 
 
 func _ready() -> void:
 	var color := Team.color(team)
 	var r: float = Defs.STRIKE.radius
 	var delay: float = Defs.STRIKE.delay
-	_marker = Mats.add(self, Mats.torus(r - 0.2, r), Mats.glow(color, 3.0), point + Vector3.UP * 0.1, Vector3.ZERO, false)
-	var pulse := _marker.create_tween().set_loops()
-	pulse.tween_property(_marker, "scale", Vector3(0.85, 1.0, 0.85), 0.2)
-	pulse.tween_property(_marker, "scale", Vector3.ONE, 0.2)
+	var view := WorldView.current
+	_marker = Node2D.new()
+	_marker.position = WorldView.to_screen(point)
+	_marker.draw.connect(func() -> void:
+		Fx.draw_ground_ring(_marker, Vector2.ZERO, r * (0.92 + 0.08 * sin(_pulse)), Color(color, 0.9), 3.0)
+		Fx.draw_ellipse(_marker, Vector2.ZERO, r, Color(color, 0.12)))
+	view.markers.add_child(_marker)
 
-	var jet := _build_jet(color)
-	# Jets come in from their own side of the map.
+	# Jets come in from their own side of the map, flying along the world x axis.
 	var side := -1.0 if team == Team.PLAYER else 1.0
-	jet.position = point + Vector3(side * 70.0, 10.0, 0.0)
-	jet.basis = Basis.looking_at(Vector3(-side, 0.0, 0.0), Vector3.UP)
+	_jet = Sheet.sprite("fighter", Sheet.team_variant(team))
+	_jet.frame = Iso.frame_of(Iso.heading_of(Vector2(-side, 0.0)))
+	view.air.add_child(_jet)
+	_shadow = Node2D.new()
+	_shadow.draw.connect(func() -> void: Fx.draw_ellipse(_shadow, Vector2.ZERO, 1.0, Color(0, 0, 0, 0.3)))
+	view.shadows.add_child(_shadow)
+	var start := point + Vector3(side * 70.0, 10.0, 0.0)
+	var over := point + Vector3(0.0, 7.0, 0.0)
+	var leave := point + Vector3(-side * 70.0, 14.0, 0.0)
 	var tw := create_tween()
-	tw.tween_property(jet, "position", point + Vector3(0.0, 7.0, 0.0), delay)
+	tw.tween_method(_place_jet.bind(start, over), 0.0, 1.0, delay)
 	tw.tween_callback(_impact)
-	tw.tween_property(jet, "position", point + Vector3(-side * 70.0, 14.0, 0.0), 1.6)
-	tw.tween_callback(queue_free)
+	tw.tween_method(_place_jet.bind(over, leave), 0.0, 1.0, 1.6)
+	tw.tween_callback(func() -> void:
+		_jet.queue_free()
+		_shadow.queue_free()
+		queue_free())
+
+
+func _process(delta: float) -> void:
+	_pulse += delta * 12.0
+	if is_instance_valid(_marker):
+		_marker.queue_redraw()
+
+
+func _place_jet(f: float, a: Vector3, b: Vector3) -> void:
+	var p := a.lerp(b, f)
+	_jet.position = WorldView.to_screen(Vector3(p.x, 0.0, p.z))
+	_jet.offset.y = 0.0
+	_jet.position.y += Iso.to_screen(Vector2.ZERO, p.y).y
+	_shadow.position = WorldView.to_screen(Vector3(p.x, 0.0, p.z))
 
 
 func _impact() -> void:
@@ -38,15 +67,3 @@ func _impact() -> void:
 		var off := Vector3(cos(a), 0.0, sin(a)) * randf_range(0.8, r)
 		Fx.explosion(game.world, point + off + Vector3.UP * 0.4, randf_range(1.0, 1.6))
 	_marker.queue_free()
-
-
-func _build_jet(color: Color) -> Node3D:
-	var jet := Node3D.new()
-	add_child(jet)
-	var metal := Assets.pbr("metal_plate", 1.5, Color(0.55, 0.58, 0.6), 0.8)
-	Mats.add(jet, Mats.box(Vector3(0.35, 0.3, 2.2)), metal)
-	Mats.add(jet, Mats.prism(Vector3(2.6, 0.06, 0.9)), metal, Vector3(0, 0, 0.2), Vector3(-90, 0, 0))
-	Mats.add(jet, Mats.box(Vector3(0.9, 0.06, 0.35)), metal, Vector3(0, 0.05, 0.95))
-	Mats.add(jet, Mats.box(Vector3(0.06, 0.5, 0.4)), Mats.team(team), Vector3(0, 0.3, 0.95))
-	Mats.add(jet, Mats.sphere(0.14), Mats.glow(color, 6.0), Vector3(0, 0, 1.15), Vector3.ZERO, false)
-	return jet

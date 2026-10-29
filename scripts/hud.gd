@@ -20,13 +20,6 @@ var _end_sub: Label
 
 
 func _ready() -> void:
-	var vignette := ColorRect.new()
-	vignette.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var vmat := ShaderMaterial.new()
-	vmat.shader = load("res://shaders/vignette.gdshader")
-	vignette.material = vmat
-	add_child(vignette)
 	var overlay := BarOverlay.new()
 	overlay.game = game
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -246,7 +239,7 @@ func _button(text: String) -> Button:
 	return b
 
 
-## Draws health and production bars over 3D entities, plus the drag-selection box.
+## Draws health and production bars over entities, plus the drag-selection box.
 class BarOverlay:
 	extends Control
 
@@ -256,17 +249,16 @@ class BarOverlay:
 		queue_redraw()
 
 	func _draw() -> void:
-		if game == null or game.camera_rig == null:
+		if game == null or game.view == null:
 			return
-		var cam := game.camera_rig.camera
 		for b in game.buildings:
-			_bar(cam, b, 70.0, 7.0, Team.color(b.team), b.production_progress())
+			_bar(b, 70.0, 7.0, Team.color(b.team), b.production_progress())
 		for t in game.turrets:
 			if t.hp < t.max_hp:
-				_bar(cam, t, 32.0, 4.0, _hp_color(t), -1.0)
+				_bar(t, 32.0, 4.0, _hp_color(t), -1.0)
 		for u in game.units:
 			if u.hp < u.max_hp or u.selected:
-				_bar(cam, u, 30.0, 4.0, _hp_color(u), -1.0)
+				_bar(u, 30.0, 4.0, _hp_color(u), -1.0)
 		if game.drag_active and game.drag_rect.size.length() > 8.0:
 			draw_rect(game.drag_rect, Color(0.4, 1.0, 0.6, 0.12), true)
 			draw_rect(game.drag_rect, Color(0.4, 1.0, 0.6, 0.8), false, 1.5)
@@ -274,11 +266,8 @@ class BarOverlay:
 	func _hp_color(e: Entity) -> Color:
 		return Color(1.0, 0.25, 0.2).lerp(Color(0.35, 1.0, 0.4), clampf(e.hp / e.max_hp, 0.0, 1.0))
 
-	func _bar(cam: Camera3D, e: Entity, w: float, h: float, color: Color, progress: float) -> void:
-		var p3 := e.global_position + Vector3.UP * e.bar_height
-		if cam.is_position_behind(p3):
-			return
-		var p := cam.unproject_position(p3)
+	func _bar(e: Entity, w: float, h: float, color: Color, progress: float) -> void:
+		var p := game.view.to_viewport(e.global_position + Vector3.UP * e.bar_height)
 		var rect := Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
 		draw_rect(rect.grow(1.5), Color(0, 0, 0, 0.7))
 		var f := clampf(e.hp / e.max_hp, 0.0, 1.0)

@@ -14,6 +14,7 @@ var _to := Vector3.ZERO
 var _t := 0.0
 var _duration := 0.1
 var _arc := 0.0
+var _streak: Line2D
 
 
 static func fire(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_damage: float, p_pen: float, p_hit: bool) -> Shell:
@@ -35,7 +36,7 @@ static func fire(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_d
 	s._arc = dist * 0.03
 	p_game.world.add_child(s)
 	s.global_position = from
-	Mats.add(s, Mats.box(Vector3(0.05, 0.05, 0.7)), Fx.tracer_material(), Vector3(0, 0, 0.35), Vector3.ZERO, false)
+	s._streak = Fx.streak()
 	return s
 
 
@@ -45,10 +46,9 @@ func _process(delta: float) -> void:
 		_to = target.aim_point()
 	var f := clampf(_t / _duration, 0.0, 1.0)
 	var pos := _from.lerp(_to, f) + Vector3.UP * sin(f * PI) * _arc
-	var step := pos - global_position
-	if step.length() > 0.001:
-		look_at(global_position + step, Vector3.UP if absf(step.normalized().y) < 0.95 else Vector3.RIGHT)
+	var tail := global_position.lerp(pos, -2.0) if _t > delta else _from
 	global_position = pos
+	_streak.points = PackedVector2Array([WorldView.to_screen(tail), WorldView.to_screen(pos)])
 	if f >= 1.0:
 		_impact()
 
@@ -58,5 +58,5 @@ func _impact() -> void:
 		target.receive_shell(damage, pen, team, _from)
 	else:
 		Fx.explosion(game.world, Vector3(_to.x, 0.2, _to.z), 0.55)
-		Fx.scorch(game.world, _to, 0.6)
+	_streak.queue_free()
 	queue_free()

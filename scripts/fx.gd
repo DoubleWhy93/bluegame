@@ -1,532 +1,319 @@
 class_name Fx
 extends RefCounted
-## Short-lived visual effects: particle fire, smoke and debris, scorch decals, muzzle flashes, tracers.
-## One-shot effects free themselves.
+## Visual effects for the 2D isometric view: Blender-simulated explosion flipbooks, particle smoke, fire,
+## dust and sparks, tracers, ground rings and scorch marks, and short-lived dynamic lights that light
+## normal-mapped sprites. Positions are world metres (Vector3, y up) unless a name says otherwise; the
+## `_parent` arguments are kept from the 3D version's API and ignored (everything goes to WorldView).
 
-const MAX_SCORCH := 40
-## 8x8 flipbook rendered from a Blender fire/smoke simulation (tools/blender/explosion.py).
-const EXPLOSION_SHEET := "res://assets/blender/explosion_sheet.png"
-
-static var _cache := {}
-static var _scorch_count := 0
-
-
-# --- Public effects ----------------------------------------------------------
-
-static func tracer(parent: Node3D, from: Vector3, to: Vector3, color := Color(2.0, 1.5, 0.7), width := 0.04, life := 0.08) -> void:
-	var span := to - from
-	var length := span.length()
-	if length < 0.05:
-		return
-	var mi := Mats.add(parent, Mats.box(Vector3(width, width, length)), _hdr_unshaded(color), Vector3.ZERO, Vector3.ZERO, false)
-	var up := Vector3.UP if absf(span.normalized().y) < 0.95 else Vector3.RIGHT
-	mi.global_transform = Transform3D(Basis.looking_at(span, up), (from + to) * 0.5)
-	var tw := mi.create_tween()
-	tw.tween_property(mi, "scale", Vector3(0.2, 0.2, 1.0), life)
-	tw.tween_callback(mi.queue_free)
+const EXPLOSION := "res://assets/blender/explosion_sheet.png"
+## The simulation's first frames are a soft ball before the fire takes shape.
+const EXPLOSION_FIRST_FRAME := 9
 
 
-static func tracer_material() -> StandardMaterial3D:
-	return _hdr_unshaded(Color(2.4, 1.6, 0.7))
+static func _view() -> WorldView:
+	return WorldView.current
 
 
-## Floating combat text ("Penetrated", "Deflected").
-static func popup(parent: Node3D, pos: Vector3, text: String, color: Color) -> void:
-	var l := Label3D.new()
-	l.text = text
-	l.font_size = 30
-	l.outline_size = 8
-	l.pixel_size = 0.01
-	l.modulate = color
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = true
-	l.render_priority = 2
-	parent.add_child(l)
-	l.global_position = pos
-	var tw := l.create_tween().set_parallel(true)
-	tw.tween_property(l, "position:y", l.position.y + 0.9, 1.1).set_ease(Tween.EASE_OUT)
-	tw.tween_property(l, "modulate:a", 0.0, 1.1).set_delay(0.4)
-	tw.chain().tween_callback(l.queue_free)
+static func _fx_layer() -> Node2D:
+	return WorldView.current.fx
 
 
-## Shell bouncing off armour: a spray of sparks and a glancing tracer.
-static func ricochet(parent: Node3D, pos: Vector3, incoming: Vector3) -> void:
-	var sparks := _process_mat("ricochet", func(m: ParticleProcessMaterial) -> void:
-		m.direction = Vector3.UP
-		m.spread = 70.0
-		m.initial_velocity_min = 3.0
-		m.initial_velocity_max = 8.0
-		m.gravity = Vector3(0, -9, 0)
-		m.scale_min = 0.3
-		m.scale_max = 0.6
-		m.color_ramp = _gradient([Color(8, 6, 3, 1), Color(3, 1.5, 0.4, 1), Color(1, 0.3, 0.05, 0)]))
-	_burst(parent, pos, 14, 0.4, sparks, _fire_material(), 0.1)
-	var bounce := Vector3(incoming.x, 0.0, incoming.z).normalized().rotated(Vector3.UP, randf_range(-1.0, 1.0)) + Vector3.UP * 0.6
-	tracer(parent, pos, pos + bounce.normalized() * 3.0, Color(2.4, 1.8, 1.0), 0.03, 0.12)
-	_flash(parent, pos, Color(1.0, 0.85, 0.6), 1.5, 2.0, 0.08)
+static func tracer(_parent: Node, from: Vector3, to: Vector3, color := Color(2.0, 1.5, 0.7), width := 0.04, life := 0.08) -> void:
+	var a := WorldView.to_screen(from)
+	var b := WorldView.to_screen(to)
+	var line := Line2D.new()
+	line.points = PackedVector2Array([a, b])
+	line.width = maxf(2.0, width * Iso.PPM * 0.8)
+	line.default_color = color
+	_fx_layer().add_child(line)
+	var tw := line.create_tween()
+	tw.tween_property(line, "modulate:a", 0.0, life)
+	tw.tween_callback(line.queue_free)
 
 
-## Blast of dust kicked up at the ground by a gun firing.
-static func muzzle_dust(parent: Node3D, ground_pos: Vector3) -> void:
-	var dust := _process_mat("muzzle_dust", func(m: ParticleProcessMaterial) -> void:
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
-		m.emission_ring_axis = Vector3.UP
-		m.emission_ring_radius = 0.4
-		m.emission_ring_inner_radius = 0.1
-		m.emission_ring_height = 0.05
-		m.direction = Vector3.UP
-		m.spread = 80.0
-		m.initial_velocity_min = 0.8
-		m.initial_velocity_max = 2.0
-		m.damping_min = 1.5
-		m.damping_max = 2.5
-		m.gravity = Vector3(0, 0.2, 0)
-		m.angle_min = 0.0
-		m.angle_max = 360.0
-		m.scale_curve = _curve([Vector2(0, 0.5), Vector2(1, 1.6)])
-		m.color_ramp = _gradient([Color(0.45, 0.4, 0.32, 0.0), Color(0.45, 0.4, 0.32, 0.45), Color(0.5, 0.46, 0.4, 0.0)]))
-	_burst(parent, ground_pos, 8, 1.2, dust, _smoke_material(), 0.7)
+## A streak that follows a projectile; update with set_streak().
+static func streak(color := Color(2.2, 1.6, 0.7)) -> Line2D:
+	var line := Line2D.new()
+	line.width = 3.0
+	line.default_color = color
+	line.gradient = Gradient.new()
+	line.gradient.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 1)])
+	_fx_layer().add_child(line)
+	return line
 
 
-static func muzzle_flash(parent: Node3D, pos: Vector3, size := 1.0) -> void:
-	var pm := _process_mat("muzzle", func(m: ParticleProcessMaterial) -> void:
-		m.spread = 180.0
-		m.initial_velocity_min = 0.5
-		m.initial_velocity_max = 1.5
-		m.gravity = Vector3.ZERO
-		m.scale_min = 0.5
-		m.scale_max = 1.0
-		m.color_ramp = _gradient([Color(6, 4.5, 2.2, 1), Color(2, 0.8, 0.2, 0.6), Color(0.2, 0.2, 0.2, 0)]))
-	_burst(parent, pos, 6, 0.12, pm, _fire_material(), 0.5 * size)
-	_flash(parent, pos, Color(1.0, 0.75, 0.4), 1.5 * size, 2.5 * size, 0.08)
+static func popup(_parent: Node, pos: Vector3, text: String, color: Color) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	label.add_theme_constant_override("outline_size", 4)
+	label.add_theme_font_size_override("font_size", 15)
+	label.position = WorldView.to_screen(pos) - Vector2(40, 10)
+	_fx_layer().add_child(label)
+	var tw := label.create_tween()
+	tw.tween_property(label, "position:y", label.position.y - 28.0, 0.9)
+	tw.parallel().tween_property(label, "modulate:a", 0.0, 0.9).set_delay(0.4)
+	tw.tween_callback(label.queue_free)
 
 
-static func explosion(parent: Node3D, pos: Vector3, size := 1.0, _color := Color(1.0, 0.55, 0.2)) -> void:
-	if ResourceLoader.exists(EXPLOSION_SHEET):
-		_fireball(parent, pos, size)
-		_after_blast(parent, pos, size)
-		return
-	var fire := _process_mat("fire", func(m: ParticleProcessMaterial) -> void:
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		m.emission_sphere_radius = 0.25
-		m.direction = Vector3.UP
-		m.spread = 180.0
-		m.initial_velocity_min = 1.5
-		m.initial_velocity_max = 4.0
-		m.damping_min = 4.0
-		m.damping_max = 6.0
-		m.gravity = Vector3(0, 1.5, 0)
-		m.angle_min = 0.0
-		m.angle_max = 360.0
-		m.scale_min = 0.7
-		m.scale_max = 1.3
-		m.scale_curve = _curve([Vector2(0, 0.4), Vector2(0.25, 1.0), Vector2(1, 1.4)])
-		m.color_ramp = _gradient([Color(5, 3.6, 1.8, 1), Color(3, 1.1, 0.25, 0.95), Color(0.35, 0.12, 0.05, 0.6), Color(0.04, 0.04, 0.04, 0)]))
-	_burst(parent, pos, int(14 * size) + 6, 0.7, fire, _fire_material(), 1.1 * size, size)
-
-	var smoke := _process_mat("smoke_burst", func(m: ParticleProcessMaterial) -> void:
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		m.emission_sphere_radius = 0.4
-		m.direction = Vector3.UP
-		m.spread = 70.0
-		m.initial_velocity_min = 0.6
-		m.initial_velocity_max = 1.8
-		m.damping_min = 0.8
-		m.damping_max = 1.2
-		m.gravity = Vector3(0.3, 0.9, 0.1)
-		m.angle_min = 0.0
-		m.angle_max = 360.0
-		m.angular_velocity_min = -30.0
-		m.angular_velocity_max = 30.0
-		m.scale_curve = _curve([Vector2(0, 0.5), Vector2(1, 2.2)])
-		m.color_ramp = _gradient([Color(0.25, 0.23, 0.21, 0.0), Color(0.22, 0.2, 0.19, 0.75), Color(0.35, 0.34, 0.33, 0.4), Color(0.45, 0.45, 0.45, 0)]))
-	_burst(parent, pos + Vector3.UP * 0.3, int(8 * size) + 4, 2.6, smoke, _smoke_material(), 1.4 * size, size)
-
-	if size >= 1.0:
-		var debris := _process_mat("debris", func(m: ParticleProcessMaterial) -> void:
-			m.direction = Vector3.UP
-			m.spread = 55.0
-			m.initial_velocity_min = 3.0
-			m.initial_velocity_max = 7.0
-			m.gravity = Vector3(0, -14, 0)
-			m.angle_min = 0.0
-			m.angle_max = 360.0
-			m.angular_velocity_min = -400.0
-			m.angular_velocity_max = 400.0
-			m.scale_min = 0.5
-			m.scale_max = 1.5)
-		_burst(parent, pos, int(6 * size), 1.0, debris, null, 0.12 * size, size, _debris_mesh())
-		scorch(parent, pos, size)
-	_flash(parent, pos + Vector3.UP * 0.6, Color(1.0, 0.6, 0.25), 3.0 * size, 3.5 * size, 0.35)
+static func ricochet(_parent: Node, pos: Vector3, incoming: Vector3) -> void:
+	var at := WorldView.to_screen(pos)
+	var away := -Iso.to_screen(Vector2(incoming.x, incoming.z)).normalized()
+	var p := _burst(at, 10, 0.25, Color(3.0, 2.4, 1.4), Color(1.0, 0.5, 0.2, 0.0), 260.0, 35.0)
+	p.direction = away + Vector2(0, -0.6)
+	p.scale_amount_min = 0.05
+	p.scale_amount_max = 0.1
+	_flash(at, Color(1.0, 0.85, 0.6), 1.2, 1.5, 0.1)
 
 
-## Simulated fireball that rolls up into smoke: 1-3 flipbook billboards.
-static func _fireball(parent: Node3D, pos: Vector3, size: float) -> void:
-	var pm := _process_mat("fireball", func(m: ParticleProcessMaterial) -> void:
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		m.emission_sphere_radius = 0.25
-		m.spread = 180.0
-		m.initial_velocity_min = 0.0
-		m.initial_velocity_max = 0.3
-		m.gravity = Vector3(0, 0.25, 0)
-		m.angle_min = -25.0
-		m.angle_max = 25.0
-		m.scale_min = 0.8
-		m.scale_max = 1.15
-		m.anim_speed_min = 1.0
-		m.anim_speed_max = 1.0
-		# Skip the first frames, where the blast is still shaped like the emitter.
-		m.anim_offset_min = 0.11
-		m.anim_offset_max = 0.14)
-	var p := GPUParticles3D.new()
-	p.amount = 2 if size >= 1.5 else 1
-	p.lifetime = 1.3 * sqrt(size) + 0.5
-	p.one_shot = true
-	p.explosiveness = 0.8
-	p.process_material = pm
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE * 3.6 * size
-	# The simulation starts near the bottom of each frame; lift the quad so the blast sits on the impact point.
-	q.center_offset = Vector3(0, 0.8 * size, 0)
-	q.material = _flipbook_material()
-	p.draw_pass_1 = q
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.visibility_aabb = AABB(Vector3(-8, -2, -8), Vector3(16, 16, 16))
-	parent.add_child(p)
-	p.global_position = pos
-	p.emitting = true
-	p.finished.connect(p.queue_free)
+static func muzzle_dust(_parent: Node, ground_pos: Vector3) -> void:
+	var p := _burst(WorldView.to_screen(ground_pos), 10, 0.9, Color(0.42, 0.38, 0.32, 0.5), Color(0.5, 0.46, 0.4, 0.0), 70.0, 180.0)
+	p.direction = Vector2.UP
+	p.gravity = Vector2(0, -20)
+	p.scale_amount_min = 0.4
+	p.scale_amount_max = 0.8
 
 
-## Sparks, debris, light flash and scorch that go with a flipbook fireball.
-static func _after_blast(parent: Node3D, pos: Vector3, size: float) -> void:
-	if size >= 1.0:
-		var debris := _process_mat("debris", func(m: ParticleProcessMaterial) -> void:
-			m.direction = Vector3.UP
-			m.spread = 55.0
-			m.initial_velocity_min = 3.0
-			m.initial_velocity_max = 7.0
-			m.gravity = Vector3(0, -14, 0)
-			m.angle_min = 0.0
-			m.angle_max = 360.0
-			m.angular_velocity_min = -400.0
-			m.angular_velocity_max = 400.0
-			m.scale_min = 0.5
-			m.scale_max = 1.5)
-		_burst(parent, pos, int(10 * size), 1.1, debris, null, 0.07 * size, size, _debris_mesh())
-		scorch(parent, pos, size)
-	# Earth thrown up by the blast.
-	var dirt := _process_mat("dirt_plume", func(m: ParticleProcessMaterial) -> void:
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		m.emission_sphere_radius = 0.3
-		m.direction = Vector3.UP
-		m.spread = 22.0
-		m.initial_velocity_min = 3.0
-		m.initial_velocity_max = 6.5
-		m.gravity = Vector3(0, -5.5, 0)
-		m.damping_min = 0.5
-		m.damping_max = 1.0
-		m.angle_min = 0.0
-		m.angle_max = 360.0
-		m.scale_curve = _curve([Vector2(0, 0.5), Vector2(0.3, 1.2), Vector2(1, 1.8)])
-		m.color_ramp = _gradient([Color(0.24, 0.19, 0.13, 0.0), Color(0.22, 0.17, 0.12, 0.85), Color(0.3, 0.26, 0.2, 0.45), Color(0.38, 0.34, 0.28, 0.0)]))
-	_burst(parent, pos, int(9 * size) + 3, 1.7, dirt, _smoke_material(), 0.9 * size)
-	var sparks := _process_mat("sparks", func(m: ParticleProcessMaterial) -> void:
-		m.direction = Vector3.UP
-		m.spread = 80.0
-		m.initial_velocity_min = 4.0
-		m.initial_velocity_max = 9.0
-		m.gravity = Vector3(0, -9, 0)
-		m.damping_min = 2.0
-		m.damping_max = 3.0
-		m.scale_min = 0.3
-		m.scale_max = 0.7
-		m.color_ramp = _gradient([Color(6, 4, 2, 1), Color(3, 1.2, 0.3, 1), Color(1, 0.2, 0.05, 0)]))
-	_burst(parent, pos, int(10 * size) + 4, 0.6, sparks, _fire_material(), 0.12 * size)
-	_flash(parent, pos + Vector3.UP * 0.6, Color(1.0, 0.6, 0.25), 3.0 * size, 3.5 * size, 0.35)
+static func muzzle_flash(_parent: Node, pos: Vector3, size := 1.0) -> void:
+	var at := WorldView.to_screen(pos)
+	_flash(at, Color(1.0, 0.75, 0.4), 2.0, 3.0 * size, 0.15)
+	var p := _burst(at, 10, 0.18, Color(4, 2.8, 1.2), Color(1, 0.4, 0.1, 0), 120.0 * size, 8.0)
+	p.spread = 180.0
+	p.scale_amount_min = 0.25 * size
+	p.scale_amount_max = 0.5 * size
 
 
-static func _flipbook_material() -> StandardMaterial3D:
-	if not _cache.has("flipbook_mat"):
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		m.billboard_keep_scale = true
-		m.particles_anim_h_frames = 8
-		m.particles_anim_v_frames = 8
-		m.particles_anim_loop = false
-		m.vertex_color_use_as_albedo = true
-		m.albedo_texture = load(EXPLOSION_SHEET)
-		# Slightly over 1 so the hottest parts of the fire catch the glow.
-		m.albedo_color = Color(1.4, 1.3, 1.2)
-		# Seen from above, a billboard always cuts into the ground; draw over the scene instead (usual RTS trick).
-		m.no_depth_test = true
-		m.render_priority = 1
-		_cache["flipbook_mat"] = m
-	return _cache["flipbook_mat"]
+static func explosion(_parent: Node, pos: Vector3, size := 1.0, _color := Color(1.0, 0.55, 0.2)) -> void:
+	explosion_at(WorldView.to_screen(pos), size)
+	if pos.y < 1.5:
+		scorch(null, pos, size * 0.7)
 
 
-## Dark burn mark on the ground that fades after a while.
-static func scorch(parent: Node3D, pos: Vector3, size := 1.0) -> void:
-	if _scorch_count >= MAX_SCORCH:
-		return
-	_scorch_count += 1
-	var d := Decal.new()
-	d.size = Vector3(2.0 * size, 1.2, 2.0 * size)
-	d.texture_albedo = _scorch_texture()
-	d.modulate = Color(1, 1, 1, 0.9)
-	d.upper_fade = 0.3
-	d.lower_fade = 0.3
-	parent.add_child(d)
-	d.global_position = Vector3(pos.x, 0.0, pos.z)
-	d.rotation.y = randf() * TAU
+## Explosion from the Blender fire/smoke simulation flipbook, anchored at its base, at a canvas position.
+static func explosion_at(at: Vector2, size: float) -> void:
+	var s := Sprite2D.new()
+	s.texture = load(EXPLOSION)
+	s.hframes = 8
+	s.vframes = 8
+	s.frame = EXPLOSION_FIRST_FRAME
+	s.offset = Vector2(0, -100)
+	s.scale = Vector2.ONE * size * (3.0 * Iso.PPM / 256.0)
+	s.position = at
+	_fx_layer().add_child(s)
+	var tw := s.create_tween()
+	tw.tween_property(s, "frame", 63, 1.5 * sqrt(size))
+	tw.tween_callback(s.queue_free)
+	_flash(at + Vector2(0, -10), Color(1.0, 0.62, 0.28), 2.4, 6.0 * size, 0.6)
+	var dirt := _burst(at, int(16 * size), 0.6, Color(0.3, 0.24, 0.17, 0.9), Color(0.35, 0.3, 0.24, 0), 240.0 * size, 25.0)
+	dirt.gravity = Vector2(0, 300)
+	dirt.scale_amount_min = 0.12
+	dirt.scale_amount_max = 0.3
+
+
+static func scorch(_parent: Node, pos: Vector3, size := 1.0) -> void:
+	var d := Node2D.new()
+	d.position = WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	var r := size * randf_range(0.8, 1.1)
+	d.draw.connect(func() -> void:
+		draw_ellipse(d, Vector2.ZERO, r, Color(0.06, 0.05, 0.04, 0.22))
+		draw_ellipse(d, Vector2.ZERO, r * 0.55, Color(0.03, 0.03, 0.02, 0.2)))
+	_view().decals.add_child(d)
 	var tw := d.create_tween()
-	tw.tween_interval(60.0)
-	tw.tween_property(d, "modulate:a", 0.0, 30.0)
-	tw.tween_callback(func() -> void:
-		_scorch_count -= 1
-		d.queue_free())
+	tw.tween_interval(20.0)
+	tw.tween_property(d, "modulate:a", 0.0, 10.0)
+	tw.tween_callback(d.queue_free)
+	# Keep the number of decals bounded.
+	if _view().decals.get_child_count() > 80:
+		_view().decals.get_child(0).queue_free()
 
 
-## Continuous smoke column (damaged buildings, chimneys). Toggle with `emitting`.
-static func smoke_emitter(parent: Node3D, local_pos: Vector3, scale := 1.0, dark := true) -> GPUParticles3D:
-	var key := "smoke_column_dark" if dark else "smoke_column_light"
-	var base := Color(0.12, 0.11, 0.1) if dark else Color(0.55, 0.55, 0.56)
-	var pm := _process_mat(key, func(m: ParticleProcessMaterial) -> void:
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		m.emission_sphere_radius = 0.2
-		m.direction = Vector3.UP
-		m.spread = 12.0
-		m.initial_velocity_min = 0.8
-		m.initial_velocity_max = 1.4
-		m.gravity = Vector3(0.45, 0.25, 0.15)
-		m.angle_min = 0.0
-		m.angle_max = 360.0
-		m.angular_velocity_min = -20.0
-		m.angular_velocity_max = 20.0
-		m.scale_curve = _curve([Vector2(0, 0.35), Vector2(1, 2.4)])
-		m.color_ramp = _gradient([Color(base, 0.0), Color(base, 0.7), Color(base.lightened(0.3), 0.35), Color(base.lightened(0.5), 0.0)]))
-	var p := GPUParticles3D.new()
+## Expanding ring on the ground (spawns, orders, captures).
+static func ring(_parent: Node, pos: Vector3, color: Color, radius := 1.0) -> void:
+	var d := Node2D.new()
+	d.position = WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	var state := {"t": 0.0}
+	d.draw.connect(func() -> void:
+		var f: float = state.t
+		draw_ground_ring(d, Vector2.ZERO, radius * (0.4 + 0.6 * f), Color(color, 1.0 - f)))
+	_view().markers.add_child(d)
+	var tw := d.create_tween()
+	tw.tween_method(func(f: float) -> void:
+		state.t = f
+		d.queue_redraw(), 0.0, 1.0, 0.6)
+	tw.tween_callback(d.queue_free)
+
+
+## Rising smoke column attached to a node.
+static func smoke_column(owner_node: Node2D, offset: Vector2, scale_amt: float) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.texture = _view().soft
+	p.amount = 26
+	p.lifetime = 3.2
+	p.position = offset
+	p.direction = Vector2(0.25, -1)
+	p.spread = 12.0
+	p.initial_velocity_min = 22.0
+	p.initial_velocity_max = 38.0
+	p.gravity = Vector2(10, -8)
+	p.scale_amount_min = 0.5 * scale_amt
+	p.scale_amount_max = 0.9 * scale_amt
+	p.scale_amount_curve = _grow_curve(0.4, 2.4)
+	p.color_ramp = _ramp([Color(0.1, 0.09, 0.08, 0.0), Color(0.12, 0.11, 0.1, 0.65), Color(0.4, 0.39, 0.37, 0.0)], [0.0, 0.15, 1.0])
+	p.z_index = 5
+	p.light_mask = 0
+	owner_node.add_child(p)
+	return p
+
+
+static func fire_column(owner_node: Node2D, offset: Vector2) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.texture = _view().soft
 	p.amount = 24
-	p.lifetime = 4.0
-	p.process_material = pm
-	p.draw_pass_1 = _quad(1.0 * scale, _smoke_material())
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.visibility_aabb = AABB(Vector3(-6, -1, -6), Vector3(12, 14, 12))
-	p.position = local_pos
-	parent.add_child(p)
+	p.lifetime = 0.7
+	p.position = offset
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(14, 4)
+	p.direction = Vector2.UP
+	p.spread = 8.0
+	p.initial_velocity_min = 25.0
+	p.initial_velocity_max = 45.0
+	# CPUParticles2D defaults to 980 px/s² of downward gravity; flames rise.
+	p.gravity = Vector2(0, -30)
+	p.scale_amount_min = 0.25
+	p.scale_amount_max = 0.45
+	p.color_ramp = _ramp([Color(3, 2.2, 0.9, 0.9), Color(2, 0.6, 0.1, 0.7), Color(0.2, 0.05, 0.02, 0.0)])
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	p.material = mat
+	p.z_index = 4
+	p.light_mask = 0
+	owner_node.add_child(p)
 	return p
 
 
-## Small flickering fire, used on badly damaged buildings.
-static func fire_emitter(parent: Node3D, local_pos: Vector3, scale := 1.0) -> GPUParticles3D:
-	var pm := _process_mat("fire_column", func(m: ParticleProcessMaterial) -> void:
-		m.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-		m.emission_box_extents = Vector3(0.5, 0.1, 0.5)
-		m.direction = Vector3.UP
-		m.spread = 10.0
-		m.initial_velocity_min = 0.6
-		m.initial_velocity_max = 1.2
-		m.gravity = Vector3(0, 0.8, 0)
-		m.angle_min = 0.0
-		m.angle_max = 360.0
-		m.scale_curve = _curve([Vector2(0, 1.0), Vector2(1, 0.2)])
-		m.color_ramp = _gradient([Color(4, 2.6, 1.0, 0.0), Color(4, 2.2, 0.7, 0.9), Color(1.5, 0.4, 0.1, 0.5), Color(0.1, 0.05, 0.02, 0)]))
-	var p := GPUParticles3D.new()
+## Flickering firelight.
+static func fire_light(owner_node: Node2D, offset: Vector2) -> PointLight2D:
+	var l := light(Color(1.0, 0.5, 0.2), 1.3, 4.0)
+	l.position = offset
+	owner_node.add_child(l)
+	var tw := l.create_tween().set_loops()
+	for i in 6:
+		tw.tween_property(l, "energy", randf_range(0.8, 1.6), randf_range(0.06, 0.16))
+	return l
+
+
+## Small steady lamp on a building.
+static func lamp(owner_node: Node2D, offset: Vector2) -> PointLight2D:
+	var l := light(Color(1.0, 0.85, 0.6), 0.7, 2.0)
+	l.position = offset
+	owner_node.add_child(l)
+	return l
+
+
+## Thin diesel exhaust puffing from a stack; the owner positions it.
+static func exhaust() -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.texture = _view().soft
+	p.amount = 14
+	p.lifetime = 1.4
+	p.direction = Vector2(0.3, -1)
+	p.spread = 10.0
+	p.initial_velocity_min = 30.0
+	p.initial_velocity_max = 45.0
+	p.gravity = Vector2(8, -6)
+	p.scale_amount_min = 0.12
+	p.scale_amount_max = 0.2
+	p.scale_amount_curve = _grow_curve(0.5, 2.6)
+	p.color_ramp = _ramp([Color(0.08, 0.08, 0.08, 0.7), Color(0.3, 0.29, 0.27, 0.0)])
+	p.light_mask = 0
+	return p
+
+
+## Lazy grey smoke from a factory smokestack.
+static func stack_smoke() -> CPUParticles2D:
+	var p := exhaust()
 	p.amount = 20
-	p.lifetime = 0.8
-	p.process_material = pm
-	p.draw_pass_1 = _quad(0.7 * scale, _fire_material())
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.position = local_pos
-	parent.add_child(p)
+	p.lifetime = 4.0
+	p.initial_velocity_min = 25.0
+	p.initial_velocity_max = 35.0
+	p.scale_amount_min = 0.3
+	p.scale_amount_max = 0.45
+	p.color_ramp = _ramp([Color(0.25, 0.24, 0.22, 0.0), Color(0.3, 0.29, 0.27, 0.55), Color(0.5, 0.49, 0.46, 0.0)], [0.0, 0.1, 1.0])
 	return p
 
 
-static func ring(parent: Node3D, pos: Vector3, color: Color, radius := 1.0) -> void:
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = color
-	var mi := Mats.add(parent, Mats.torus(0.9, 1.0), mat, Vector3.ZERO, Vector3.ZERO, false)
-	mi.global_position = pos
-	mi.scale = Vector3.ONE * radius * 0.4
-	var tw := mi.create_tween().set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3(radius, 1.0, radius), 0.45).set_ease(Tween.EASE_OUT)
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
-	tw.chain().tween_callback(mi.queue_free)
+static func light(color: Color, energy: float, radius_m: float) -> PointLight2D:
+	var l := PointLight2D.new()
+	l.texture = _view().soft
+	l.color = color
+	l.energy = energy
+	l.height = 0.6 * Iso.PPM
+	l.texture_scale = radius_m * Iso.PPM * 2.0 / _view().soft.get_width()
+	return l
 
 
-# --- Building blocks ---------------------------------------------------------
+## Ellipse covering a circle of `radius_m` metres on the ground.
+static func draw_ellipse(ci: CanvasItem, center: Vector2, radius_m: float, color: Color) -> void:
+	var pts := PackedVector2Array()
+	var rx := radius_m * Iso.PPM
+	var ry := rx * sin(Iso.ELEVATION)
+	for i in 32:
+		var a := TAU * i / 32.0
+		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry))
+	ci.draw_colored_polygon(pts, color)
 
-static func _burst(parent: Node3D, pos: Vector3, amount: int, lifetime: float, pm: ParticleProcessMaterial,
-		mat: Material, quad_size: float, speed_scale := 1.0, mesh: Mesh = null) -> void:
-	var p := GPUParticles3D.new()
-	p.amount = maxi(1, amount)
-	p.lifetime = lifetime
+
+static func draw_ground_ring(ci: CanvasItem, center: Vector2, radius_m: float, color: Color, width := 2.0) -> void:
+	var pts := PackedVector2Array()
+	var rx := radius_m * Iso.PPM
+	var ry := rx * sin(Iso.ELEVATION)
+	for i in 41:
+		var a := TAU * i / 40.0
+		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry))
+	ci.draw_polyline(pts, color, width, true)
+
+
+## Short-lived dynamic light that fades out; lights units and ground through their normal maps.
+static func _flash(at: Vector2, color: Color, energy: float, radius_m: float, fade: float) -> void:
+	var l := light(color, energy, radius_m)
+	l.position = at
+	_fx_layer().add_child(l)
+	var tw := l.create_tween()
+	tw.tween_property(l, "energy", 0.0, fade).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(l.queue_free)
+
+
+static func _burst(at: Vector2, amount: int, life: float, c0: Color, c1: Color, speed: float, spread: float) -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.texture = _view().soft
 	p.one_shot = true
-	p.explosiveness = 0.92
-	p.process_material = pm
-	if mesh != null:
-		var scaled := mesh.duplicate() as BoxMesh
-		scaled.size = Vector3.ONE * quad_size
-		p.draw_pass_1 = scaled
-	else:
-		p.draw_pass_1 = _quad(quad_size, mat)
-	# Bigger explosions throw particles further without needing a separate material.
-	p.speed_scale = clampf(1.0 / sqrt(maxf(speed_scale, 0.3)), 0.6, 1.4)
-	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	p.visibility_aabb = AABB(Vector3(-10, -2, -10), Vector3(20, 16, 20))
-	parent.add_child(p)
-	p.global_position = pos
+	p.explosiveness = 0.95
+	p.amount = maxi(amount, 1)
+	p.lifetime = life
+	p.direction = Vector2.UP
+	p.spread = spread
+	p.initial_velocity_min = speed * 0.5
+	p.initial_velocity_max = speed
+	p.color_ramp = _ramp([c0, c1])
+	p.position = at
+	_fx_layer().add_child(p)
 	p.emitting = true
 	p.finished.connect(p.queue_free)
+	return p
 
 
-static func _flash(parent: Node3D, pos: Vector3, color: Color, energy: float, light_range: float, life: float) -> void:
-	var light := OmniLight3D.new()
-	light.light_color = color
-	light.light_energy = energy
-	light.omni_range = light_range
-	parent.add_child(light)
-	light.global_position = pos
-	var lt := light.create_tween()
-	lt.tween_property(light, "light_energy", 0.0, life)
-	lt.tween_callback(light.queue_free)
-
-
-static func _process_mat(key: String, configure: Callable) -> ParticleProcessMaterial:
-	if not _cache.has(key):
-		var pm := ParticleProcessMaterial.new()
-		configure.call(pm)
-		_cache[key] = pm
-	return _cache[key]
-
-
-static func _gradient(colors: Array) -> GradientTexture1D:
-	var offsets := PackedFloat32Array()
-	var cols := PackedColorArray()
-	for i in colors.size():
-		offsets.append(float(i) / (colors.size() - 1))
-		cols.append(colors[i])
+static func _ramp(colors: Array, offsets: Array = []) -> Gradient:
 	var g := Gradient.new()
-	g.offsets = offsets
-	g.colors = cols
-	var t := GradientTexture1D.new()
-	t.gradient = g
-	t.use_hdr = true
-	return t
+	g.colors = PackedColorArray(colors)
+	if not offsets.is_empty():
+		g.offsets = PackedFloat32Array(offsets)
+	return g
 
 
-static func _curve(points: Array) -> CurveTexture:
-	var c := Curve.new()
-	c.max_value = 4.0
-	for p: Vector2 in points:
-		c.add_point(p)
-	var t := CurveTexture.new()
-	t.curve = c
-	return t
-
-
-static func _quad(size: float, mat: Material) -> QuadMesh:
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE * size
-	q.material = mat
-	return q
-
-
-static func _fire_material() -> StandardMaterial3D:
-	if not _cache.has("fire_mat"):
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		m.vertex_color_use_as_albedo = true
-		m.albedo_texture = _blob_texture("fire", 0.5)
-		_cache["fire_mat"] = m
-	return _cache["fire_mat"]
-
-
-static func _smoke_material() -> StandardMaterial3D:
-	if not _cache.has("smoke_mat"):
-		var m := StandardMaterial3D.new()
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		m.vertex_color_use_as_albedo = true
-		m.albedo_texture = _blob_texture("smoke", 1.0)
-		m.roughness = 1.0
-		m.disable_receive_shadows = true
-		_cache["smoke_mat"] = m
-	return _cache["smoke_mat"]
-
-
-static func _debris_mesh() -> BoxMesh:
-	if not _cache.has("debris_mesh"):
-		var b := BoxMesh.new()
-		b.material = Mats.solid(Color(0.2, 0.15, 0.1), 0.0, 0.95)
-		_cache["debris_mesh"] = b
-	return _cache["debris_mesh"]
-
-
-## Soft, slightly noisy round sprite (white, alpha falloff) for fire and smoke particles.
-static func _blob_texture(key: String, noise_amount: float) -> ImageTexture:
-	var cache_key := "blob_" + key
-	if _cache.has(cache_key):
-		return _cache[cache_key]
-	var size := 64
-	var noise := FastNoiseLite.new()
-	noise.seed = hash(key)
-	noise.frequency = 0.08
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	for y in size:
-		for x in size:
-			var d := Vector2(x - size * 0.5 + 0.5, y - size * 0.5 + 0.5).length() / (size * 0.5)
-			var falloff := clampf(1.0 - d, 0.0, 1.0)
-			falloff = falloff * falloff * (3.0 - 2.0 * falloff)
-			var n := 1.0 - noise_amount * 0.5 + noise.get_noise_2d(x, y) * noise_amount * 0.5
-			img.set_pixel(x, y, Color(1, 1, 1, clampf(falloff * n, 0.0, 1.0)))
-	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
-	_cache[cache_key] = tex
-	return tex
-
-
-## Shell crater: dark scorched pit inside a ring of thrown-up soil.
-static func _scorch_texture() -> ImageTexture:
-	if _cache.has("scorch"):
-		return _cache["scorch"]
-	var size := 128
-	var noise := FastNoiseLite.new()
-	noise.seed = 99
-	noise.frequency = 0.06
-	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
-	var pit := Color(0.04, 0.035, 0.03)
-	var soil := Color(0.27, 0.21, 0.15)
-	for y in size:
-		for x in size:
-			var n := noise.get_noise_2d(x, y) * 0.5 + 0.5
-			var d := Vector2(x - size * 0.5, y - size * 0.5).length() / (size * 0.5) * (0.85 + n * 0.3)
-			var ring := clampf(1.0 - absf(d - 0.62) / 0.22, 0.0, 1.0)
-			var col := pit.lerp(soil, smoothstep(0.35, 0.62, d))
-			var a := clampf((1.0 - smoothstep(0.75, 0.95, d)) * (0.75 + n * 0.25), 0.0, 0.95)
-			col = col.lerp(soil.lightened(0.15), ring * 0.4)
-			img.set_pixel(x, y, Color(col.r, col.g, col.b, a))
-	img.generate_mipmaps()
-	var tex := ImageTexture.create_from_image(img)
-	_cache["scorch"] = tex
-	return tex
-
-
-static func _hdr_unshaded(color: Color) -> StandardMaterial3D:
-	var key := "hdr:" + str(color)
-	if not _cache.has(key):
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = Color(minf(color.r, 1.0), minf(color.g, 1.0), minf(color.b, 1.0))
-		m.emission_enabled = true
-		m.emission = Color(minf(color.r, 1.0), minf(color.g, 1.0), minf(color.b, 1.0))
-		m.emission_energy_multiplier = maxf(color.r, maxf(color.g, color.b)) * 2.0
-		_cache[key] = m
-	return _cache[key]
+static func _grow_curve(a: float, b: float) -> Curve:
+	var curve := Curve.new()
+	curve.max_value = maxf(a, b)
+	curve.add_point(Vector2(0, a))
+	curve.add_point(Vector2(1, b))
+	return curve

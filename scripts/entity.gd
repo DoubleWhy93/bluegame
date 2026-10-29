@@ -12,6 +12,8 @@ var bar_height := 2.0
 var explosion_size := 1.6
 var last_hit_time := -100.0
 var last_air_hit_time := -100.0
+## The 2D sprite view drawing this entity (scripts/view/); it may outlive the entity (wrecks).
+var view: Node2D
 
 
 func is_alive() -> bool:
@@ -48,5 +50,7 @@ func receive_shell(amount: float, _pen: float, attacker_team: int, _from: Vector
 func _on_depleted(_attacker_team: int) -> void:
 	hp = 0.0
 	Fx.explosion(game.world, aim_point(), explosion_size)
+	if is_instance_valid(view) and view.has_method("on_destroyed"):
+		view.on_destroyed()
 	game.on_entity_destroyed(self)
 	queue_free()

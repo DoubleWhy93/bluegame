@@ -1,0 +1,25 @@
+{
+ "frame": [
+  144,
+  144
+ ],
+ "frames": 32,
+ "per_row": 8,
+ "anchor": [
+  72.0,
+  101.38
+ ],
+ "pivot_height": 0.53,
+ "muzzle": [
+  0.985,
+  0.73
+ ],
+ "base_frame": [
+  160,
+  160
+ ],
+ "base_anchor": [
+  80.0,
+  80.0
+ ]
+}

@@ -9,7 +9,8 @@ const ENEMY := 1
 static func color(team: int) -> Color:
 	match team:
 		PLAYER:
-			return Color(0.22, 0.56, 1.0)
+			# Amber, matching the player's hazard-striped vehicles and buildings.
+			return Color(1.0, 0.7, 0.2)
 		ENEMY:
 			return Color(1.0, 0.3, 0.22)
 	return Color(0.62, 0.62, 0.6)

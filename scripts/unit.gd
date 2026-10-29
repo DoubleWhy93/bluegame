@@ -14,13 +14,10 @@ var order_target: Entity = null
 var current_target: Entity = null
 var selected := false
 var _retarget := 0.0
-var _ring: MeshInstance3D
 
 
 func set_selected(v: bool) -> void:
 	selected = v
-	if _ring:
-		_ring.visible = v
 
 
 func is_moving() -> bool:
@@ -87,7 +84,3 @@ func _ready_to_fire(_target: Entity) -> bool:
 func _fire(_target: Entity) -> void:
 	pass
 
-
-func _make_ring(r: float, y := 0.05) -> void:
-	_ring = Mats.add(self, Mats.torus(r, r + 0.15), Mats.glow(Color(0.45, 1.0, 0.6), 2.5), Vector3(0, y, 0), Vector3.ZERO, false)
-	_ring.visible = false
