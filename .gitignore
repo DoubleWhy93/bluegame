@@ -11,3 +11,6 @@ Thumbs.db
 
 # Python
 __pycache__/
+
+# Per-frame intermediates from tools/blender/sprites.py
+assets/sprites/_frames/
