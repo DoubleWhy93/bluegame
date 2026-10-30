@@ -29,8 +29,10 @@ FRAME = int(args[6]) if len(args) > 6 else 192
 os.makedirs(OUT, exist_ok=True)
 
 
-def weather_imported(paint):
-    """Replace placeholder materials (by name) with weathered procedural ones."""
+def weather_imported(paint, no_mud=()):
+    """Replace placeholder materials (by name) with weathered procedural ones. Objects in `no_mud` (the
+    turret: its origin is the pivot, so object-space height says nothing about distance from the ground)
+    get mud-free versions."""
     families = {
         "Paint": ("paint", paint, 0.42), "Metal": ("metal", (0.04, 0.04, 0.038), 0.4),
         "Track": ("track", (0.035, 0.032, 0.03), 0.45), "TrackTiled": ("track", (0.035, 0.032, 0.03), 0.45),
@@ -43,16 +45,18 @@ def weather_imported(paint):
     for ob in bpy.data.objects:
         if ob.type != "MESH":
             continue
+        clean = ob in no_mud
         for slot in ob.material_slots:
             if slot.material is None:
                 continue
             base = slot.material.name.split(".")[0]
             if base not in families or (paint is None and base not in ("TrackTiled", "MetalTiled")):
                 continue
-            if base not in cache:
+            key = (base, clean)
+            if key not in cache:
                 fam, col, mud = families[base]
-                cache[base] = bake.weathered("W_" + base, fam, col, mud_height=mud)
-            slot.material = cache[base]
+                cache[key] = bake.weathered(("WT_" if clean else "W_") + base, fam, col, mud_height=-1.0 if clean else mud)
+            slot.material = cache[key]
 
 
 def render_frames(objects, pivot_z, sheet_name, with_shadow):
@@ -109,13 +113,16 @@ if __name__ == "__main__":
     hull = bpy.data.objects["Hull"]
     turret = bpy.data.objects["Turret"]
     pivot = turret.matrix_world.translation.copy()
-    weather_imported(PAINT)
+    weather_imported(PAINT, set(turret.children_recursive + [turret]))
+    # SPRITES_ONLY=turret re-renders just the turret sheets (e.g. after a material fix).
+    only = os.environ.get("SPRITES_ONLY", "")
     render_setup.setup(FRAME, FRAME, FRAME / PPM)
     # Hull pass (with ground shadow), turret hidden. glTF import parents everything to the scene root;
     # rotate hull around the origin.
     for ob in turret.children_recursive + [turret]:
         ob.hide_render = True
-    render_frames([hull], 0.0, f"{NAME}_hull", True)
+    if only != "turret":
+        render_frames([hull], 0.0, f"{NAME}_hull", True)
     for ob in turret.children_recursive + [turret]:
         ob.hide_render = False
     hull.hide_render = True
