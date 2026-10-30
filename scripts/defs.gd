@@ -47,6 +47,10 @@ const TECH_RATE := 1.0 * PACE
 ## Tech points to raise a factory from tier N to N + 1 (index N - 1). Capturing a factory resets it to tier 1.
 const UPGRADE_COST := [60, 150]
 const MAX_TIER := 3
+## Owned buildings repair themselves at this fraction of max HP per second, once they haven't been hit
+## for REPAIR_DELAY seconds. Neutral buildings don't repair.
+const REPAIR_RATE := 0.006 * PACE
+const REPAIR_DELAY := 8.0
 ## Fraction of max HP a building keeps right after it changes hands.
 const CAPTURE_HP_FRACTION := 0.4
 
@@ -126,6 +130,14 @@ const TIER := {
 	# Bigger tanks take longer to build.
 	"build_time": [1.0, 1.3, 1.6],
 }
+## Terrain. High ground ('^') is a raised plateau: units up there shoot further and more accurately at
+## targets below. Woods ('T', dead thickets) slow tanks and make them harder to hit.
+const HIGH_GROUND := 1.6
+const HIGH_RANGE_BONUS := 2.5
+const HIGH_ACCURACY := 1.2
+const WOODS_SPEED := 0.6
+const WOODS_COVER := 0.7
+
 ## Chance to hit: from `near` at point blank to `far` at max range, reduced when either side is moving.
 const ACCURACY := {"near": 0.92, "far": 0.6, "moving_shooter": 0.65, "moving_target": 0.85}
 const SHELL_SPEED := 45.0 * 0.75

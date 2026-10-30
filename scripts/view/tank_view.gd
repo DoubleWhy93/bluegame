@@ -68,7 +68,7 @@ func _process(delta: float) -> void:
 
 func _update() -> void:
 	var ground := Vector2(tank.position.x, tank.position.z)
-	position = Iso.to_screen(ground)
+	position = Iso.to_screen(ground, tank.position.y)
 	_hull.frame = Iso.frame_of(tank.hull_yaw, _dirs)
 	_turret.frame = Iso.frame_of(tank.turret_yaw, _dirs)
 	var piv: Array = Sheet.meta(_name).get("pivot", [0, 0, 0])

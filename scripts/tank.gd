@@ -115,7 +115,14 @@ func target_priority(e: Entity) -> float:
 
 func _in_range(e: Entity) -> bool:
 	var d := e.flat_distance_to(global_position)
-	return d <= attack_range and d >= min_range
+	return d <= effective_range(e) and d >= min_range
+
+
+## Attack range against `e`, with the high-ground bonus when this tank is well above it.
+func effective_range(e: Entity) -> float:
+	if not e.is_air and global_position.y - e.global_position.y > Defs.HIGH_GROUND * 0.6:
+		return attack_range + Defs.HIGH_RANGE_BONUS
+	return attack_range
 
 
 func move_to(p: Vector3) -> void:
@@ -191,7 +198,7 @@ func _update_movement(delta: float) -> void:
 				_ai_timer = 1.5
 				ai.assign_tank(self)
 
-	var move_speed := speed * (0.45 if engine_damaged() else 1.0)
+	var move_speed := speed * (0.45 if engine_damaged() else 1.0) * (Defs.WOODS_SPEED if game.in_woods(global_position) else 1.0)
 	var vel := Vector3.ZERO
 	if not is_moving():
 		_move_order = false
@@ -209,12 +216,13 @@ func _update_movement(delta: float) -> void:
 			vel = to.normalized() * move_speed * clampf(facing, 0.15, 1.0)
 	var push := game.separation(self) * 6.0
 	var next := global_position + (vel + push) * delta
-	next.y = 0.0
+	next.y = game.height_at(next)
 	# Never let separation shove a tank into rocks, water or buildings.
 	if game.is_walkable(Defs.world_to_cell(next)) or not game.is_walkable(Defs.world_to_cell(global_position)):
 		global_position = next
 	else:
 		global_position += vel * delta
+		global_position.y = game.height_at(global_position)
 
 	if is_moving() and not holding and waypoint_index < waypoints.size():
 		var want := waypoints[waypoint_index] - global_position
@@ -342,6 +350,11 @@ func _fire_shell(target: Entity) -> void:
 		chance *= float(acc.moving_shooter)
 	if target is Unit and (target as Unit).is_moving():
 		chance *= float(acc.moving_target)
+	if global_position.y - target.global_position.y > Defs.HIGH_GROUND * 0.6:
+		chance *= Defs.HIGH_ACCURACY
+	if game.in_woods(target.global_position):
+		chance *= Defs.WOODS_COVER
+	chance = minf(chance, 0.97)
 	var muzzle := muzzle_position()
 	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
 	Fx.muzzle_flash(game.world, muzzle, 1.1)

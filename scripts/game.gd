@@ -3,6 +3,7 @@ extends Node
 ## Root of a mission: loads the level, owns the world and entity lists, and handles player input.
 ##
 ## Command-line options (after `--`):
+##   --level=NAME         play levels/NAME.json (default: the one chosen in the menu, else level_01)
 ##   --autoplay           both sides are AI-controlled, game runs at 3x and prints a report
 ##   --shot=PATH          save a screenshot to PATH and quit
 ##   --shot-at=SECONDS    game time to take the screenshot at (default 3)
@@ -11,13 +12,16 @@ extends Node
 ##   --select-factory     start with the player's first factory selected (for screenshots of its panel)
 ##   --zoom=N, --look=X,Z camera zoom (1 = sprites drawn as rendered) and world point to look at
 
-const LEVEL_PATH := "res://levels/level_01.json"
-## Pre-rendered map for the level (tools/blender/level_map.py), in assets/sprites/.
-const LEVEL_ART := "level_01"
+## The mission list, in campaign order (levels/<name>.json, map art assets/sprites/<name>.jpg).
+const LEVELS := ["level_01", "level_02", "level_03", "level_04", "level_05"]
+## Level to load; set by the menu before it switches to the game scene.
+static var level_name := "level_01"
 
 var time := 0.0
 var level: Dictionary = {}
 var map_size := Vector2i.ZERO
+## Ground height (metres) at each cell's centre, smoothed so plateaus have sloped edges.
+var _heights := PackedFloat32Array()
 var astar := AStarGrid2D.new()
 var gold := {Team.PLAYER: 0.0, Team.ENEMY: 0.0}
 ## One-use aircraft in reserve per side: kind (Defs.AIRCRAFT) -> count.
@@ -33,6 +37,8 @@ var selected_building: Building
 var _claims := {}
 var ais := {}
 var game_over := false
+## Gold income multiplier per side (the AI's head start on some levels).
+var income_mult := {Team.PLAYER: 1.0, Team.ENEMY: 1.0}
 var autoplay := false
 
 ## Logic-only 3D tree holding the entities (positions in metres); nothing in it is drawn.
@@ -60,7 +66,7 @@ var _start_tier := 1
 
 func _ready() -> void:
 	_parse_args()
-	level = _load_level(LEVEL_PATH)
+	level = _load_level("res://levels/%s.json" % level_name)
 	world = Node3D.new()
 	world.name = "World"
 	add_child(world)
@@ -68,13 +74,14 @@ func _ready() -> void:
 	view = WorldView.new()
 	view.name = "View"
 	add_child(view)
-	view.setup(self, LEVEL_ART)
+	view.setup(self, level_name)
 	_spawn_buildings()
 	for b in buildings:
 		if b.kind == "factory":
 			b.tier = _start_tier
 	gold[Team.PLAYER] = float(level.start_gold.player)
 	gold[Team.ENEMY] = float(level.start_gold.enemy)
+	_apply_start()
 
 	var hq_pos := team_hq_position(Team.PLAYER)
 	view.look_at_world(Vector3(hq_pos.x + 10.0, 0.0, hq_pos.z))
@@ -114,6 +121,8 @@ func _parse_args() -> void:
 			_quit_at = arg.trim_prefix("--quit-at=").to_float()
 		elif arg.begins_with("--zoom="):
 			_zoom = arg.trim_prefix("--zoom=").to_float()
+		elif arg.begins_with("--level="):
+			level_name = arg.trim_prefix("--level=")
 		elif arg.begins_with("--tier="):
 			_start_tier = clampi(arg.trim_prefix("--tier=").to_int(), 1, Defs.MAX_TIER)
 		elif arg == "--select-factory":
@@ -121,6 +130,44 @@ func _parse_args() -> void:
 		elif arg.begins_with("--look="):
 			var xz := arg.trim_prefix("--look=").split(",")
 			_look = Vector3(xz[0].to_float(), 0.0, xz[1].to_float())
+
+
+## Per-level head starts (all optional in the level file):
+##   "start_tech": {"player": n, "enemy": n}
+##   "air": {"player": {"bomber": 2, ...}, "enemy": {...}}      aircraft already in reserve
+##   "units": [{"team", "type", "tier", "cell"}]                 tanks already on the field
+##   "turrets": [{"team", "kind", "cell"}]                       defences already built
+##   "ai": {"income": 1.5}                                       enemy income multiplier
+func _apply_start() -> void:
+	var tech_start: Dictionary = level.get("start_tech", {})
+	for side: String in tech_start:
+		tech[Team.from_string(side)] = float(tech_start[side])
+	var air_start: Dictionary = level.get("air", {})
+	for side: String in air_start:
+		var d: Dictionary = air_start[side]
+		for k: String in d:
+			air[Team.from_string(side)][k] = int(d[k])
+	for entry: Dictionary in level.get("turrets", []):
+		var c: Array = entry.cell
+		var tr := Turret.new()
+		tr.setup(self, String(entry.kind), Vector2i(int(c[0]), int(c[1])), Team.from_string(String(entry.team)))
+		world.add_child(tr)
+		turrets.append(tr)
+		astar.set_point_solid(tr.cell, true)
+	for entry: Dictionary in level.get("units", []):
+		var c: Array = entry.cell
+		var t := Tank.new()
+		t.setup(self, Team.from_string(String(entry.team)), String(entry.type), int(entry.get("tier", 1)))
+		world.add_child(t)
+		t.global_position = Defs.cell_to_world(nearest_free_cell(Vector2i(int(c[0]), int(c[1]))))
+		t.global_position.y = height_at(t.global_position)
+		t.face(Vector3(1 if t.team == Team.PLAYER else -1, 0, 0))
+		units.append(t)
+	income_mult[Team.ENEMY] = float(level.get("ai", {}).get("income", 1.0))
+
+
+func objective() -> Dictionary:
+	return level.get("goal", {"type": "capture_hq"})
 
 
 func _load_level(path: String) -> Dictionary:
@@ -151,6 +198,8 @@ func _process(delta: float) -> void:
 		if _marker_timer <= 0.0:
 			_refresh_markers()
 	_update_ghost()
+	if String(objective().get("type", "")) == "survive":
+		_check_end()
 	if autoplay:
 		_report_timer -= delta
 		if _report_timer <= 0.0:
@@ -201,6 +250,60 @@ func _build_terrain() -> void:
 		for x in map_size.x:
 			if row[x] == "#" or row[x] == "~":
 				astar.set_point_solid(Vector2i(x, y), true)
+			elif row[x] == "T":
+				# Paths go around woods when there's a reasonable way round.
+				astar.set_point_weight_scale(Vector2i(x, y), 1.8)
+	_build_heights()
+
+
+## High-ground cells sit at HIGH_GROUND; a blur gives their edges a slope one cell wide.
+func _build_heights() -> void:
+	var raw := PackedFloat32Array()
+	raw.resize(map_size.x * map_size.y)
+	for y in map_size.y:
+		var row: String = level.map[y]
+		for x in map_size.x:
+			raw[y * map_size.x + x] = Defs.HIGH_GROUND if row[x] == "^" else 0.0
+	_heights = raw.duplicate()
+	for y in map_size.y:
+		for x in map_size.x:
+			if raw[y * map_size.x + x] > 0.0:
+				continue
+			# Ground next to a plateau rises halfway toward it.
+			var m := 0.0
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var c := Vector2i(x + dx, y + dy)
+					if in_bounds(c):
+						m = maxf(m, raw[c.y * map_size.x + c.x])
+			_heights[y * map_size.x + x] = m * 0.45
+
+
+func terrain_at(c: Vector2i) -> String:
+	if not in_bounds(c):
+		return "#"
+	return String(level.map[c.y])[c.x]
+
+
+## Ground height at a world point, interpolated between cell centres.
+func height_at(p: Vector3) -> float:
+	if _heights.is_empty():
+		return 0.0
+	var fx := p.x / Defs.TILE - 0.5
+	var fz := p.z / Defs.TILE - 0.5
+	var x0 := clampi(floori(fx), 0, map_size.x - 1)
+	var z0 := clampi(floori(fz), 0, map_size.y - 1)
+	var x1 := mini(x0 + 1, map_size.x - 1)
+	var z1 := mini(z0 + 1, map_size.y - 1)
+	var tx := clampf(fx - x0, 0.0, 1.0)
+	var tz := clampf(fz - z0, 0.0, 1.0)
+	var a := lerpf(_heights[z0 * map_size.x + x0], _heights[z0 * map_size.x + x1], tx)
+	var b := lerpf(_heights[z1 * map_size.x + x0], _heights[z1 * map_size.x + x1], tx)
+	return lerpf(a, b, tz)
+
+
+func in_woods(p: Vector3) -> bool:
+	return terrain_at(Defs.world_to_cell(p)) == "T"
 
 
 func _spawn_buildings() -> void:
@@ -211,6 +314,7 @@ func _spawn_buildings() -> void:
 		b.setup(self, String(d.type), Vector2i(int(cell_arr[0]), int(cell_arr[1])), Team.from_string(String(d.team)),
 			String(d.get("tank", "battle")))
 		b.plane = String(d.get("plane", "bomber"))
+		b.id = String(d.get("id", ""))
 		b.tier = int(d.get("tier", b.tier))
 		world.add_child(b)
 		buildings.append(b)
@@ -437,6 +541,8 @@ func on_building_captured(b: Building, old_team: int) -> void:
 		hud.toast("%s lost!" % b.display_name(), Team.color(Team.ENEMY))
 	if b == selected_building and b.team != Team.PLAYER:
 		selected_building = null
+	if b.id != "":
+		_check_end()
 	if b.kind == "hq":
 		# The HQ's UFO is tied to it and goes down with it.
 		for u in units.duplicate():
@@ -447,15 +553,32 @@ func on_building_captured(b: Building, old_team: int) -> void:
 		_refresh_markers()
 
 
+## Losing all your HQs always loses. Winning depends on the level's goal:
+##   capture_hq (default)  take every enemy HQ
+##   capture               own every building whose "id" is listed in goal.ids
+##   survive               hold out (keep an HQ) for goal.seconds
 func _check_end() -> void:
 	var has := {Team.PLAYER: false, Team.ENEMY: false}
 	for b in buildings:
 		if b.kind == "hq" and has.has(b.team):
 			has[b.team] = true
-	if not has[Team.ENEMY]:
-		_end(true)
-	elif not has[Team.PLAYER]:
+	if not has[Team.PLAYER]:
 		_end(false)
+		return
+	var goal := objective()
+	match String(goal.get("type", "capture_hq")):
+		"capture_hq":
+			if not has[Team.ENEMY]:
+				_end(true)
+		"capture":
+			var ids: Array = goal.get("ids", [])
+			for b in buildings:
+				if ids.has(b.id) and b.team != Team.PLAYER:
+					return
+			_end(true)
+		"survive":
+			if time >= float(goal.get("seconds", 600)):
+				_end(true)
 
 
 func _end(victory: bool) -> void:
@@ -473,7 +596,7 @@ func _end(victory: bool) -> void:
 
 
 func add_gold(t: int, amount: float) -> void:
-	gold[t] = float(gold[t]) + amount
+	gold[t] = float(gold[t]) + amount * float(income_mult[t])
 
 
 func income(t: int) -> float:

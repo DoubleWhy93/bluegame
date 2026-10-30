@@ -17,6 +17,8 @@ var tier := 1
 var rally: Variant = null
 ## Airfields: the aircraft this airfield builds ("bomber" or "gunship"; set in the level).
 var plane := "bomber"
+## Name used by level goals (e.g. "capture the lab"); empty for most buildings.
+var id := ""
 ## Damage taken from each side since the last capture (team -> HP removed). Decides who captures it.
 var damage_by := {}
 
@@ -36,6 +38,7 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int, p_tank :
 	bar_height = float(def.height) + 1.0
 	radius = 0.0
 	position = Vector3((cell.x + size.x * 0.5) * Defs.TILE, 0.0, (cell.y + size.y * 0.5) * Defs.TILE)
+	position.y = game.height_at(position)
 	exit_side = 1 if position.x < game.map_size.x * Defs.TILE * 0.5 else -1
 	view = BuildingView.new()
 	(view as BuildingView).setup(self)
@@ -124,6 +127,11 @@ func production_progress() -> float:
 func _process(delta: float) -> void:
 	if team == Team.NEUTRAL:
 		return
+	if hp < max_hp and game.time - last_hit_time > Defs.REPAIR_DELAY:
+		hp = minf(max_hp, hp + max_hp * Defs.REPAIR_RATE * delta)
+		if hp >= max_hp:
+			# Fully repaired: the damage tally starts over.
+			damage_by.clear()
 	# Power Plants speed up everything a side produces.
 	var boosted := delta * game.production_speed(team)
 	match kind:

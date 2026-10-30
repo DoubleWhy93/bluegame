@@ -101,7 +101,7 @@ func _run() -> void:
 	game.units.append(bait)
 	await create_timer(1.0).timeout
 	siege.move_to(start + Vector3(0, 0, 8))
-	await create_timer(3.0).timeout
+	await create_timer(6.0).timeout
 	_check(siege.global_position.distance_to(start) > 2.0, "siege tank moves when ordered, even with an enemy in range")
 	bait.queue_free()
 	game.units.erase(bait)

@@ -68,6 +68,10 @@ func _process(delta: float) -> void:
 		_anim += delta * float(m.get("fps", 8.0))
 		_sprite.frame = int(_anim) % frames
 	var f := building.hp / building.max_hp
+	# Below half health the building looks battered: soot-darkened, more so the worse it gets.
+	var wear := clampf((0.5 - f) / 0.5, 0.0, 1.0)
+	_sprite.modulate = Color.WHITE.lerp(Color(0.55, 0.5, 0.46), wear)
+	_update_rubble(wear)
 	if f < 0.6 and _smoke == null:
 		_smoke = Fx.smoke_column(self, Vector2(randf_range(-20, 20), -60), 1.2)
 	elif f >= 0.6 and _smoke != null:
@@ -80,6 +84,41 @@ func _process(delta: float) -> void:
 		_fire.queue_free()
 		_fire_light.queue_free()
 		_fire = null
+
+
+var _rubble: Node2D
+var _rubble_wear := -1.0
+
+
+## Scorch marks and rubble scattered over the footprint, growing with the damage.
+func _update_rubble(wear: float) -> void:
+	var step := snappedf(wear, 0.25)
+	if step == _rubble_wear:
+		return
+	_rubble_wear = step
+	if _rubble == null:
+		_rubble = Node2D.new()
+		_rubble.z_index = 1
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(building.cell)
+		var spots: Array = []
+		var half := Vector2(building.size) * Defs.TILE * 0.5
+		# Rubble piles: a few small, irregular chunks each, in concrete and rust tones.
+		for i in 10:
+			var pile: Array = []
+			for j in rng.randi_range(3, 6):
+				pile.append([Vector2(rng.randf_range(-7, 7), rng.randf_range(-4, 3)), Vector2(rng.randf_range(2, 5), rng.randf_range(2, 4)),
+					[Color(0.32, 0.3, 0.28), Color(0.22, 0.2, 0.19), Color(0.35, 0.2, 0.12)][rng.randi_range(0, 2)]])
+			spots.append([Vector2(rng.randf_range(-half.x, half.x) * 0.9, rng.randf_range(-half.y, half.y) * 0.9), pile, rng.randf()])
+		_rubble.draw.connect(func() -> void:
+			for s: Array in spots:
+				if float(s[2]) < _rubble_wear:
+					var at := Iso.to_screen(s[0] as Vector2, 0.3)
+					Fx.draw_ellipse(_rubble, at, 0.22, Color(0.03, 0.03, 0.03, 0.3))
+					for chunk: Array in s[1]:
+						_rubble.draw_rect(Rect2(at + (chunk[0] as Vector2), chunk[1] as Vector2), chunk[2] as Color))
+		add_child(_rubble)
+	_rubble.queue_redraw()
 
 
 func _make_sign() -> void:

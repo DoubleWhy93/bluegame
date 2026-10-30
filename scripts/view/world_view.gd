@@ -34,7 +34,13 @@ func setup(p_game: Game, level_name: String) -> void:
 	var meta_path := "res://assets/sprites/%s.json" % level_name
 	if FileAccess.file_exists(meta_path):
 		var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
-		ground.texture = Iso.lit_texture("res://assets/sprites/%s.png" % level_name)
+		var base := "res://assets/sprites/%s" % level_name
+		ground.texture = CanvasTexture.new()
+		ground.texture.diffuse_texture = load(base + (".jpg" if ResourceLoader.exists(base + ".jpg") else ".png"))
+		for n: String in [base + "_n.jpg", base + "_n.png"]:
+			if ResourceLoader.exists(n):
+				ground.texture.normal_texture = load(n)
+				break
 		ground.centered = false
 		var origin: Array = meta.origin
 		ground.offset = -Vector2(float(origin[0]), float(origin[1]))

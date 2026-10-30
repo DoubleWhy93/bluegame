@@ -32,6 +32,8 @@ var _shown_tier := -1
 var _end_layer: CenterContainer
 var _end_title: Label
 var _end_sub: Label
+var _next_button: Button
+var _goal_label: Label
 
 
 func _ready() -> void:
@@ -72,6 +74,8 @@ func _ready() -> void:
 	obj.add_child(obj_box)
 	obj_box.add_child(_label(String(game.level.get("name", "")).to_upper(), 13, ACCENT))
 	obj_box.add_child(_label(String(game.level.get("objective", "")), 17, Color.WHITE))
+	_goal_label = _label("", 15, Color(1.0, 0.85, 0.5))
+	obj_box.add_child(_goal_label)
 	top.add_child(_spacer(true))
 	var help := _panel()
 	top.add_child(help)
@@ -199,6 +203,11 @@ func _process(delta: float) -> void:
 	var g := int(game.gold[Team.PLAYER])
 	_gold_label.text = "$ %d" % g
 	_income_label.text = "+%.1f / sec from gold mines" % game.income(Team.PLAYER)
+	var goal := game.objective()
+	if String(goal.get("type", "")) == "survive":
+		var left := maxf(0.0, float(goal.seconds) - game.time)
+		_goal_label.text = "Hold out: %d:%02d left" % [int(left) / 60, int(left) % 60]
+	_goal_label.visible = _goal_label.text != ""
 	_tech_label.text = "Tech %d   (+%.1f / sec from tech centers)" % [int(game.tech[Team.PLAYER]), game.tech_rate(Team.PLAYER)]
 	for kind: String in _buttons:
 		var b: Button = _buttons[kind]
@@ -208,8 +217,7 @@ func _process(delta: float) -> void:
 		var ab: Button = _air_buttons[kind]
 		var d: Dictionary = Defs.AIRCRAFT[kind]
 		var n := int(game.air[Team.PLAYER][kind])
-		(ab.get_meta("label") as Label).text = "%s
-%d ready   [%s]" % [d.name, n, d.key]
+		(ab.get_meta("label") as Label).text = "%s\n%d ready   [%s]" % [d.name, n, d.key]
 		ab.disabled = n <= 0
 		ab.modulate = Color(0.6, 1.0, 1.0) if game.air_mode == kind else Color.WHITE
 
@@ -289,7 +297,12 @@ func set_hint(text: String) -> void:
 func show_end(victory: bool) -> void:
 	_end_title.text = "VICTORY" if victory else "DEFEAT"
 	_end_title.add_theme_color_override("font_color", Team.color(Team.PLAYER).lightened(0.3) if victory else Team.color(Team.ENEMY).lightened(0.2))
-	_end_sub.text = ("The enemy HQ is yours." if victory else "Your HQ has fallen.") + "  Time: %d:%02d" % [int(game.time) / 60, int(game.time) % 60]
+	var goal := game.objective()
+	var won_text: Variant = {"capture_hq": "The enemy HQ is yours.", "capture": "The objective is yours.",
+		"survive": "You held the line."}.get(String(goal.get("type", "capture_hq")), "Mission accomplished.")
+	_end_sub.text = (String(won_text) if victory else "Your HQ has fallen.") + "  Time: %d:%02d" % [int(game.time) / 60, int(game.time) % 60]
+	var idx := Game.LEVELS.find(Game.level_name)
+	_next_button.visible = victory and idx >= 0 and idx + 1 < Game.LEVELS.size()
 	_end_layer.visible = true
 
 
@@ -310,9 +323,22 @@ func _build_end_screen() -> void:
 	_end_sub = _label("", 18, Color(0.8, 0.85, 0.9))
 	_end_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_end_sub)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
 	var restart := _button("Restart mission")
 	restart.pressed.connect(func() -> void: get_tree().reload_current_scene())
-	box.add_child(restart)
+	row.add_child(restart)
+	_next_button = _button("Next mission")
+	_next_button.pressed.connect(func() -> void:
+		var idx := Game.LEVELS.find(Game.level_name)
+		Menu.open_briefing = Game.LEVELS[idx + 1]
+		get_tree().change_scene_to_file("res://scenes/menu.tscn"))
+	row.add_child(_next_button)
+	var menu := _button("Mission select")
+	menu.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://scenes/menu.tscn"))
+	row.add_child(menu)
 
 
 # --- Widget helpers --------------------------------------------------------
@@ -404,33 +430,39 @@ class BarOverlay:
 	func _draw() -> void:
 		if game == null or game.view == null:
 			return
+		# Buildings always show their bar; turrets and units only when hurt or selected.
 		for b in game.buildings:
-			_bar(b, 70.0, 7.0, Team.color(b.team), b.production_progress())
-			_damage_share(b, 70.0)
+			_bar(b, 64.0, 6.0, b.production_progress(), Team.color(b.team))
+			_damage_share(b, 64.0)
 		for t in game.turrets:
 			if t.hp < t.max_hp:
-				_bar(t, 32.0, 4.0, _hp_color(t), -1.0)
+				_bar(t, 30.0, 4.0, -1.0, Team.color(t.team))
 		for u in game.units:
 			if u.hp < u.max_hp or u.selected:
-				_bar(u, 30.0, 4.0, _hp_color(u), -1.0)
+				_bar(u, 28.0, 4.0, -1.0, Team.color(u.team))
 		if game.drag_active and game.drag_rect.size.length() > 8.0:
 			draw_rect(game.drag_rect, Color(0.4, 1.0, 0.6, 0.12), true)
 			draw_rect(game.drag_rect, Color(0.4, 1.0, 0.6, 0.8), false, 1.5)
 
-	func _hp_color(e: Entity) -> Color:
-		return Color(1.0, 0.25, 0.2).lerp(Color(0.35, 1.0, 0.4), clampf(e.hp / e.max_hp, 0.0, 1.0))
+	## Green while healthy, amber when hurt, red when critical.
+	func _hp_color(f: float) -> Color:
+		if f > 0.5:
+			return Color(0.36, 0.86, 0.36)
+		if f > 0.25:
+			return Color(0.95, 0.75, 0.2)
+		return Color(0.95, 0.28, 0.2)
 
-	## Above a building's health bar: who has dealt it how much damage, split by side colour. The side
-	## with the bigger share captures it at 0 HP; a marker shows the halfway point.
+	## Below a contested building's health bar: who has dealt it how much damage, split by side colour.
+	## The bigger share captures it at 0 HP; the tick marks halfway.
 	func _damage_share(b: Building, w: float) -> void:
 		var total := 0.0
 		for t: int in b.damage_by:
 			total += float(b.damage_by[t])
-		if total <= 0.0:
+		if total <= 0.0 or b.hp >= b.max_hp:
 			return
 		var p := game.view.to_viewport(b.global_position + Vector3.UP * b.bar_height)
-		var rect := Rect2(p + Vector2(-w * 0.5, -3.5 - 8.0), Vector2(w, 4.0))
-		draw_rect(rect.grow(1.0), Color(0, 0, 0, 0.7))
+		var rect := Rect2(p + Vector2(-w * 0.5, 6.0), Vector2(w, 3.0))
+		draw_rect(rect.grow(1.0), Color(0.05, 0.05, 0.05, 0.75))
 		var x := rect.position.x
 		for t: int in [Team.PLAYER, Team.ENEMY]:
 			var share := float(b.damage_by.get(t, 0.0)) / total
@@ -438,15 +470,21 @@ class BarOverlay:
 				draw_rect(Rect2(Vector2(x, rect.position.y), Vector2(w * share, rect.size.y)), Team.color(t))
 				x += w * share
 		var mid := rect.position.x + w * 0.5
-		draw_line(Vector2(mid, rect.position.y - 2.0), Vector2(mid, rect.end.y + 1.0), Color(1, 1, 1, 0.8), 1.0)
+		draw_line(Vector2(mid, rect.position.y - 1.0), Vector2(mid, rect.end.y + 1.0), Color(1, 1, 1, 0.9), 1.0)
 
-	func _bar(e: Entity, w: float, h: float, color: Color, progress: float) -> void:
+	## A slim health bar with a dark frame and a small team-colour tab on its left; production progress,
+	## if any, runs as a thin pale line along its bottom edge.
+	func _bar(e: Entity, w: float, h: float, progress: float, team_color: Color) -> void:
 		var p := game.view.to_viewport(e.global_position + Vector3.UP * e.bar_height)
 		var rect := Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
-		draw_rect(rect.grow(1.5), Color(0, 0, 0, 0.7))
+		draw_rect(rect.grow(1.0), Color(0.05, 0.05, 0.05, 0.75))
 		var f := clampf(e.hp / e.max_hp, 0.0, 1.0)
-		draw_rect(Rect2(rect.position, Vector2(w * f, h)), color)
+		draw_rect(Rect2(rect.position, Vector2(w * f, h)), _hp_color(f))
+		# Subtle segment ticks every quarter, so health reads at a glance.
+		for q in [0.25, 0.5, 0.75]:
+			var x: float = rect.position.x + w * q
+			draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), Color(0, 0, 0, 0.35), 1.0)
+		draw_rect(Rect2(rect.position - Vector2(4.0, 0.0), Vector2(3.0, h)), team_color)
 		if progress >= 0.0:
-			var pr := Rect2(rect.position + Vector2(0, h + 3.0), Vector2(w, 3.0))
-			draw_rect(pr.grow(1.0), Color(0, 0, 0, 0.6))
-			draw_rect(Rect2(pr.position, Vector2(w * clampf(progress, 0.0, 1.0), 3.0)), Color(1.0, 0.9, 0.5, 0.9))
+			draw_rect(Rect2(Vector2(rect.position.x, rect.end.y - 1.5), Vector2(w * clampf(progress, 0.0, 1.0), 1.5)),
+				Color(0.75, 0.92, 1.0, 0.95))

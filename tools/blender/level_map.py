@@ -3,7 +3,8 @@
 Run:  blender -b --python tools/blender/level_map.py -- <level.json> <out.png> [px_per_m] [samples]
 
 Reads the ASCII map: '.' ground, '#' rock (impassable outcrops), '~' water (a sunken polluted river),
-'=' bridge. Building footprints are kept clear of props. Ground beyond the map edge is filled with rough,
+'=' bridge, '^' high ground (a raised plateau with rocky slopes), 'T' woods (dead-tree thickets).
+Heights match Game.height_at() so units sit on the rendered ground. Building footprints are kept clear of props. Ground beyond the map edge is filled with rough,
 rocky wasteland so the playable area reads clearly.
 
 Also writes <out>_n.png (screen-space normals) and <out>.json: {"size": [w, h], "origin": [x, y], "ppm": p},
@@ -47,6 +48,34 @@ def cell(ch_x, ch_y):
     if 0 <= ch_x < NX and 0 <= ch_y < NY:
         return ROWS[ch_y][ch_x]
     return "edge"
+
+
+HIGH = 1.6
+_raw = [[HIGH if ROWS[y][x] == "^" else 0.0 for x in range(NX)] for y in range(NY)]
+CELL_H = [[0.0] * NX for _ in range(NY)]
+for _y in range(NY):
+    for _x in range(NX):
+        if _raw[_y][_x] > 0.0:
+            CELL_H[_y][_x] = _raw[_y][_x]
+        else:
+            m = 0.0
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if 0 <= _x + dx < NX and 0 <= _y + dy < NY:
+                        m = max(m, _raw[_y + dy][_x + dx])
+            CELL_H[_y][_x] = m * 0.45
+
+
+def terrain_h(gx, gz):
+    """Ground height (m) at a world point, bilinear between cell centres, like Game.height_at()."""
+    fx, fz = gx / TILE - 0.5, gz / TILE - 0.5
+    x0 = min(max(math.floor(fx), 0), NX - 1)
+    z0 = min(max(math.floor(fz), 0), NY - 1)
+    x1, z1 = min(x0 + 1, NX - 1), min(z0 + 1, NY - 1)
+    tx, tz = min(max(fx - x0, 0.0), 1.0), min(max(fz - z0, 0.0), 1.0)
+    a = CELL_H[z0][x0] * (1 - tx) + CELL_H[z0][x1] * tx
+    b = CELL_H[z1][x0] * (1 - tx) + CELL_H[z1][x1] * tx
+    return a * (1 - tz) + b * tz
 
 
 def cell_at(gx, gz):
@@ -138,6 +167,12 @@ def ground_material():
     mud = grade(g, tex(g, "muddy_tracks", "diff", 0.25, co), 0.4, 0.45)
     # Wet mud on the banks: below -0.05 m, darkening toward the water.
     bank = g.map_range(z, -0.02, -0.15)
+    # Bare rock on slopes (plateau edges), from how far the surface tilts.
+    geo = g.node("ShaderNodeNewGeometry")
+    gsep = g.node("ShaderNodeSeparateXYZ")
+    g.link(geo.outputs["Normal"], gsep.inputs[0])
+    slope = g.map_range(gsep.outputs["Z"], 0.97, 0.8)
+    rocky = g.math("MAXIMUM", rocky, slope)
     col = g.mix(rocky, dirt, rocks)
     col = g.mix(scorch, col, burnt)
     col = g.mix(bank, col, mud)
@@ -184,7 +219,7 @@ def build_ground():
         row = []
         for i in range(nx):
             gx = x0 + i * step
-            h = -0.75 * water_depth(gx, gz) ** 0.7
+            h = terrain_h(gx, gz) - 0.75 * water_depth(gx, gz) ** 0.7
             row.append(bm.verts.new((gx, -gz, h)))
         verts.append(row)
     for j in range(nz - 1):
@@ -269,15 +304,45 @@ def outcrop(gx, gz, big=True):
     boulders = [("namaqualand_boulder_02", 1.5), ("namaqualand_boulder_05", 1.5), ("boulder_01", 1.4),
                 ("rock_07", 5.0), ("rock_09", 7.0)]
     model_id, sc = random.choice(boulders[:3])
-    place(model_id, (gx, -gz, -0.05), sc * random.uniform(0.9, 1.3) * (1.0 if big else 0.7), random.uniform(0, 6.28), 0.15)
+    place(model_id, (gx, -gz, terrain_h(gx, gz) - 0.05), sc * random.uniform(0.9, 1.3) * (1.0 if big else 0.7), random.uniform(0, 6.28), 0.15)
     for _ in range(random.randint(2, 4)):
         model_id, sc = random.choice(boulders)
-        place(model_id, (gx + random.uniform(-0.9, 0.9), -gz + random.uniform(-0.9, 0.9), -0.02),
+        place(model_id, (gx + random.uniform(-0.9, 0.9), -gz + random.uniform(-0.9, 0.9), terrain_h(gx, gz) - 0.02),
               sc * random.uniform(0.4, 0.8), random.uniform(0, 6.28), 0.2)
     if random.random() < 0.3:
         junk = random.choice(["rusted_wheel_rim_01", "Barrel_01", "concrete_road_barrier"])
         place(junk, (gx + random.uniform(-1, 1), -gz + random.uniform(-1, 1), 0.0), PROP_SCALE,
               random.uniform(0, 6.28), 0.3)
+
+
+_tree_mats = {}
+
+
+def dead_tree(x, gz, height):
+    """A bare, dead tree: tapered trunk and a few crooked branches."""
+    if not _tree_mats:
+        _tree_mats["bark"] = bake.weathered("Bark", "wood", (0.045, 0.035, 0.028), mud_height=0.3)
+    bark = _tree_mats["bark"]
+    base = terrain_h(x, gz)
+    y = -gz
+    lean = (random.uniform(-8, 8), random.uniform(-8, 8), 0)
+    c.cylinder("Trunk", 0.09 * height / 2.2, height, (x, y, base + height / 2), bark, segments=7,
+               radius_top=0.025, rot=lean)
+    for i in range(random.randint(2, 4)):
+        z = base + height * random.uniform(0.45, 0.85)
+        a = random.uniform(0, 360)
+        L = height * random.uniform(0.25, 0.4)
+        c.cylinder("Branch", 0.03, L, (x + math.cos(math.radians(a)) * L * 0.4, y + math.sin(math.radians(a)) * L * 0.4, z + L * 0.25),
+                   bark, segments=5, radius_top=0.008, rot=(random.uniform(35, 60), 0, a + 90))
+
+
+def thicket(gx, gz):
+    """A woods cell: a clump of dead trees over dark, littered ground and scrub."""
+    for _ in range(random.randint(3, 5)):
+        dead_tree(gx + random.uniform(-0.85, 0.85), gz + random.uniform(-0.85, 0.85), random.uniform(1.4, 2.4))
+    for _ in range(2):
+        place(random.choice(["shrub_04", "dead_tree_trunk"]), (gx + random.uniform(-0.8, 0.8), -(gz + random.uniform(-0.8, 0.8)),
+              terrain_h(gx, gz)), random.choice([1.2, 0.5]), random.uniform(0, 6.28))
 
 
 def bridge(cells):
@@ -316,6 +381,8 @@ for y in range(NY):
         gx, gz = (x + 0.5) * TILE, (y + 0.5) * TILE
         if ch == "#":
             outcrop(gx, gz)
+        elif ch == "T":
+            thicket(gx, gz)
         elif ch == "=":
             # Group bridge cells by the river crossing they belong to (adjacent rows).
             key = next((k for k in bridge_groups if abs(k - y) <= 1), y)
@@ -346,7 +413,7 @@ for _ in range(int(NX * NY / 14)):
         continue
     model_id = random.choice(junk)
     sc = {"dead_tree_trunk": 0.55, "shrub_04": 1.4}.get(model_id, PROP_SCALE)
-    place(model_id, (gx, -gz, 0.0), sc, random.uniform(0, 6.28))
+    place(model_id, (gx, -gz, terrain_h(gx, gz)), sc, random.uniform(0, 6.28))
 
 # Frame the map's screen bounding box (plus margin) and render.
 r2 = math.sqrt(2)
@@ -360,8 +427,15 @@ height_px = int(round((v1 - v0) * sin_el * PPM))
 uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
 gx_c, gz_c = (uc + vc) / r2, (vc - uc) / r2
 render_setup.setup(width_px, height_px, width_px / PPM, samples=SAMPLES, transparent=False, target=(gx_c, -gz_c, 0.0))
-bpy.context.scene.render.filepath = OUT
+OUT = os.path.splitext(OUT)[0] + ".jpg"
+scene = bpy.context.scene
+scene.render.image_settings.file_format = "JPEG"
+scene.render.image_settings.color_mode = "RGB"
+scene.render.image_settings.quality = 92
+scene.render.filepath = OUT
 bpy.ops.render.render(write_still=True)
+scene.render.image_settings.file_format = "PNG"
+scene.render.image_settings.color_mode = "RGBA"
 normal_path = os.path.splitext(OUT)[0] + "_n.png"
 render_setup.render_normals(normal_path)
 img = bpy.data.images.load(normal_path)
@@ -370,7 +444,11 @@ import numpy as np  # noqa: E402
 
 px = render_setup.fill_normals(np.array(img.pixels[:], dtype=np.float32).reshape(height_px, width_px, 4))
 img.pixels = px.ravel()
+img.file_format = "JPEG"
+img.filepath_raw = os.path.splitext(OUT)[0] + "_n.jpg"
+scene.render.image_settings.quality = 95
 img.save()
+os.remove(normal_path)
 # Pixel of the world origin: screen offset of (0,0) from the image centre.
 origin = (width_px / 2 + (0.0 - uc) * PPM, height_px / 2 + (0.0 - vc) * sin_el * PPM)
 meta = {"size": [width_px, height_px], "origin": [round(origin[0], 2), round(origin[1], 2)], "ppm": PPM}

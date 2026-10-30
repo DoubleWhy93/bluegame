@@ -1,0 +1,395 @@
+"""Generate the campaign's mission maps (levels/level_0N.json).
+
+Run:  python tools/make_levels.py [level_01 level_02 ...]     (default: all)
+
+Each mission is laid out in code with a few terrain tools (rivers, plateaus of high ground, woods, rock
+ridges and walls), its buildings, head starts and briefing. The script checks that footprints sit on open
+ground and that the player's HQ can reach every building, then writes the JSON the game loads.
+
+Terrain characters: '.' ground, '#' rock, '~' water, '=' bridge, '^' high ground, 'T' woods.
+"""
+import json
+import math
+import os
+import random
+import sys
+from collections import deque
+
+SIZES = {"hq": 3, "factory": 3, "lab": 3, "airfield": 3, "mine": 2, "radar": 2, "tech": 2, "power": 2}
+OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "levels")
+
+
+class Level:
+    def __init__(self, w, h, seed):
+        self.w, self.h = w, h
+        self.g = [["." for _ in range(w)] for _ in range(h)]
+        self.buildings = []
+        self.reserved = set()
+        self.rng = random.Random(seed)
+        self.extra = {}
+
+    # --- terrain ---------------------------------------------------------
+    def ok(self, x, y):
+        return 0 <= x < self.w and 0 <= y < self.h
+
+    def set(self, x, y, ch, mirror=False):
+        if self.ok(x, y):
+            self.g[y][x] = ch
+        if mirror:
+            mx, my = self.w - 1 - x, self.h - 1 - y
+            if self.ok(mx, my):
+                self.g[my][mx] = ch
+
+    def get(self, x, y):
+        return self.g[y][x] if self.ok(x, y) else "#"
+
+    def river(self, cx, amp, width, freq=0.2, phase=0.0, rows=None, mirror=False):
+        """Vertical river around column cx, wobbling by amp cells."""
+        for y in (rows if rows is not None else range(self.h)):
+            c = cx + amp * math.sin(y * freq + phase)
+            for k in range(width):
+                self.set(int(round(c - width / 2 + k)), y, "~", mirror)
+
+    def bridge_rows(self, rows, mirror=False):
+        for y in rows:
+            for x in range(self.w):
+                if self.g[y][x] == "~":
+                    self.set(x, y, "=", mirror)
+
+    def blob(self, cx, cy, rx, ry, ch, rough=0.25, mirror=False, only_on="."):
+        """An irregular ellipse of terrain (plateau, woods, lake...)."""
+        for y in range(int(cy - ry - 2), int(cy + ry + 3)):
+            for x in range(int(cx - rx - 2), int(cx + rx + 3)):
+                d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+                if d <= 1.0 + self.rng.uniform(-rough, rough) and self.get(x, y) in only_on:
+                    self.set(x, y, ch, mirror)
+
+    def ridge(self, x, y, angle, length, mirror=False):
+        for _ in range(length):
+            cx, cy = int(round(x)), int(round(y))
+            if self.ok(cx, cy) and (cx, cy) not in self.reserved and self.g[cy][cx] in ".T":
+                self.set(cx, cy, "#", mirror)
+            x += math.cos(angle) + self.rng.uniform(-0.35, 0.35)
+            y += math.sin(angle) + self.rng.uniform(-0.35, 0.35)
+
+    def wall(self, x0, y0, x1, y1, gaps=(), ch="#"):
+        """Rectangular wall of rock with openings at the given cells."""
+        for x in range(x0, x1 + 1):
+            for y in (y0, y1):
+                if (x, y) not in gaps:
+                    self.set(x, y, ch)
+        for y in range(y0, y1 + 1):
+            for x in (x0, x1):
+                if (x, y) not in gaps:
+                    self.set(x, y, ch)
+
+    def scatter(self, ch, n, x_range, y_range, mirror=False):
+        for _ in range(n):
+            x, y = self.rng.randrange(*x_range), self.rng.randrange(*y_range)
+            if (x, y) not in self.reserved and self.g[y][x] == ".":
+                self.set(x, y, ch, mirror)
+
+    # --- buildings -------------------------------------------------------
+    def add(self, kind, team, x, y, mirror=False, **extra):
+        s = SIZES[kind]
+        spots = [(x, y, team)]
+        if mirror:
+            spots.append((self.w - x - s, self.h - y - s, {"player": "enemy", "enemy": "player"}.get(team, team)))
+        for bx, by, bt in spots:
+            b = {"type": kind, "team": bt, "cell": [bx, by]}
+            b.update(extra)
+            self.buildings.append(b)
+            for yy in range(by - 2, by + s + 2):
+                for xx in range(bx - 2, bx + s + 2):
+                    self.reserved.add((xx, yy))
+            # Footprints and their surroundings are cleared of whatever terrain was painted there
+            # (except high ground, so buildings can stand on plateaus).
+            base = "^" if self.get(bx + s // 2, by + s // 2) == "^" else "."
+            for yy in range(by - 1, by + s + 1):
+                for xx in range(bx - 1, bx + s + 1):
+                    if self.ok(xx, yy) and self.g[yy][xx] not in "~=":
+                        self.g[yy][xx] = base
+
+    # --- checks / output -------------------------------------------------
+    def _foot(self, b, pad=0):
+        s = SIZES[b["type"]]
+        x0, y0 = b["cell"]
+        return [(x, y) for y in range(y0 - pad, y0 + s + pad) for x in range(x0 - pad, x0 + s + pad)]
+
+    def validate(self):
+        solid = set()
+        for b in self.buildings:
+            for (x, y) in self._foot(b):
+                assert self.ok(x, y) and self.g[y][x] in ".^", ("footprint blocked", b, x, y, self.get(x, y))
+                solid.add((x, y))
+        hq = next(b for b in self.buildings if b["type"] == "hq" and b["team"] == "player")
+        start = next(c for c in self._foot(hq, 1) if c not in solid and self.get(*c) in ".=^T")
+        seen = {start}
+        q = deque([start])
+        while q:
+            x, y = q.popleft()
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = (x + dx, y + dy)
+                if n not in seen and self.get(*n) in ".=^T" and n not in solid:
+                    seen.add(n)
+                    q.append(n)
+        for b in self.buildings:
+            assert any(c in seen for c in self._foot(b, 1)), ("unreachable from player HQ", b)
+
+    def write(self, name, meta):
+        self.validate()
+        level = dict(meta)
+        level["legend"] = {".": "ground", "#": "rock", "~": "water", "=": "bridge", "^": "high ground", "T": "woods"}
+        level["map"] = ["".join(r) for r in self.g]
+        level["buildings"] = self.buildings
+        level.update(self.extra)
+        with open(os.path.join(OUT_DIR, name + ".json"), "w", encoding="utf-8") as f:
+            f.write(json.dumps(level, indent=1, ensure_ascii=False) + "\n")
+        print(name, f"{self.w}x{self.h}", len(self.buildings), "buildings")
+        print("\n".join(level["map"]))
+
+
+# =========================================================================================== missions
+
+def level_01():
+    """First Light: a fair, mirrored fight across a river. Teaches capturing, factories and tech."""
+    L = Level(60, 36, 21)
+    for y in range(L.h // 2):
+        c = 29.5 + 2.4 * math.sin((y - 17.5) * 0.22)
+        for x in (int(math.floor(c - 0.5)), int(math.floor(c + 0.5))):
+            L.set(x, y, "~", mirror=True)
+    for y in (6, 7, 17):
+        for x in range(L.w):
+            if L.g[y][x] == "~":
+                L.set(x, y, "=", mirror=True)
+    L.add("hq", "player", 3, 16, mirror=True)
+    L.add("factory", "player", 9, 9, mirror=True, tank="battle")
+    L.add("mine", "player", 9, 23, mirror=True)
+    L.add("tech", "neutral", 3, 3, mirror=True)
+    L.add("mine", "neutral", 17, 3, mirror=True)
+    L.add("mine", "neutral", 15, 29, mirror=True)
+    L.add("radar", "neutral", 22, 13, mirror=True)
+    L.add("tech", "neutral", 23, 25, mirror=True)
+    L.add("factory", "neutral", 15, 15, mirror=True, tank="flame")
+    L.add("factory", "neutral", 21, 4, mirror=True, tank="siege")
+    L.add("factory", "neutral", 3, 27, mirror=True, tank="flak")
+    for _ in range(7):
+        L.ridge(L.rng.randrange(2, 26), L.rng.randrange(1, L.h - 1), L.rng.uniform(0, math.pi), L.rng.randint(3, 6), mirror=True)
+    L.blob(12, 31, 3, 2, "T", mirror=True)
+    L.blob(25, 9, 2, 2, "T", mirror=True)
+    L.scatter("#", 10, (1, 27), (0, L.h), mirror=True)
+    L.write("level_01", {
+        "name": "First Light",
+        "objective": "Capture the enemy HQ (red, east). Don't lose yours.",
+        "briefing": [
+            "Commander, the wasteland east of the Rust River is up for grabs. Neither side has dug in yet.",
+            "Capture neutral buildings by wearing them down: whoever does the most damage takes them. Gold mines pay for turrets, tech centers pay for factory upgrades, and every factory builds one kind of tank.",
+        ],
+        "you_have": ["HQ with its UFO", "A Battle Tank factory", "A gold mine"],
+        "enemy_has": ["The same, mirrored across the river"],
+        "start_gold": {"player": 450, "enemy": 450},
+    })
+
+
+def level_02():
+    """High Ground: the enemy already holds a fortified central plateau; you get saved-up air power."""
+    L = Level(64, 40, 5)
+    L.blob(32, 20, 10, 8, "^", rough=0.15)
+    L.blob(32, 20, 3, 2, "^")
+    for _ in range(6):
+        L.ridge(L.rng.randrange(20, 44), L.rng.choice([10, 30]), L.rng.uniform(-0.4, 0.4), 4)
+    L.blob(14, 34, 6, 3, "T")
+    L.blob(50, 6, 6, 3, "T")
+    L.blob(20, 7, 3, 2, "T")
+    L.blob(44, 33, 3, 2, "T")
+    L.add("hq", "player", 3, 18)
+    L.add("factory", "player", 9, 11, tank="battle", tier=2)
+    L.add("mine", "player", 9, 27)
+    L.add("power", "player", 3, 30)
+    L.add("hq", "enemy", 58, 18)
+    L.add("factory", "enemy", 52, 26, tank="battle", tier=2)
+    L.add("factory", "enemy", 52, 10, tank="siege", tier=2)
+    L.add("mine", "enemy", 53, 3)
+    # The plateau: the enemy got there first.
+    L.add("radar", "enemy", 27, 17)
+    L.add("tech", "enemy", 35, 17)
+    L.add("mine", "enemy", 31, 23)
+    L.add("airfield", "enemy", 30, 12, plane="bomber")
+    # Neutral spoils around the edges.
+    L.add("mine", "neutral", 18, 3)
+    L.add("mine", "neutral", 44, 34)
+    L.add("tech", "neutral", 16, 24)
+    L.add("factory", "neutral", 20, 31, tank="flame")
+    L.add("factory", "neutral", 41, 4, tank="flak")
+    L.extra["turrets"] = [
+        {"team": "enemy", "kind": "cannon", "cell": [25, 15]}, {"team": "enemy", "kind": "gun", "cell": [25, 20]},
+        {"team": "enemy", "kind": "gun", "cell": [26, 24]}, {"team": "enemy", "kind": "aa", "cell": [29, 16]},
+        {"team": "enemy", "kind": "aa", "cell": [34, 22]}, {"team": "enemy", "kind": "cannon", "cell": [37, 24]},
+    ]
+    L.extra["units"] = [{"team": "player", "type": "siege", "tier": 2, "cell": [13, 17]},
+                        {"team": "player", "type": "siege", "tier": 2, "cell": [13, 21]}]
+    L.extra["air"] = {"player": {"bomber": 2, "gunship": 1}}
+    L.extra["ai"] = {"income": 1.2}
+    L.write("level_02", {
+        "name": "High Ground",
+        "objective": "Capture the enemy HQ (east). The plateau in the middle is the key.",
+        "briefing": [
+            "The enemy reached the central plateau first and fortified it: a radar, a tech center and a bomber airfield, ringed with cannons. From up there their guns reach further and hit harder.",
+            "We kept something back for you: two bombers, a gunship and a pair of siege tanks. Soften the plateau before you climb it.",
+            "Units on high ground get extra range and accuracy against anything below. Woods slow tanks down but make them harder to hit.",
+        ],
+        "you_have": ["2 bombers and 1 gunship in reserve", "2 tier-2 siege tanks", "A tier-2 battle factory and a power plant"],
+        "enemy_has": ["The fortified plateau: radar, tech center, mine and a bomber airfield", "Two tier-2 factories", "+20% income"],
+        "start_gold": {"player": 700, "enemy": 500},
+    })
+
+
+def level_03():
+    """Black River: a wide river with few crossings; whoever owns the sky decides the fight."""
+    L = Level(64, 40, 9)
+    L.river(32, 2.0, 5, freq=0.16)
+    # An island in the middle, with a power plant and tech center, joined to both banks.
+    L.blob(32, 20, 5, 4, ".", rough=0.1, only_on="~")
+    L.bridge_rows([4, 5, 19, 20, 34, 35])
+    L.blob(10, 8, 4, 3, "T")
+    L.blob(54, 31, 4, 3, "T")
+    L.blob(12, 31, 3, 3, "^")
+    L.blob(52, 8, 3, 3, "^")
+    L.add("hq", "player", 3, 19)
+    L.add("factory", "player", 10, 12, tank="flak")
+    L.add("airfield", "player", 10, 24, plane="gunship")
+    L.add("mine", "player", 4, 4)
+    L.add("hq", "enemy", 58, 18)
+    L.add("factory", "enemy", 51, 25, tank="battle", tier=2)
+    L.add("airfield", "enemy", 51, 11, plane="bomber")
+    L.add("airfield", "enemy", 45, 30, plane="gunship")
+    L.add("mine", "enemy", 58, 33)
+    L.add("power", "neutral", 30, 18)
+    L.add("tech", "neutral", 33, 21)
+    L.add("mine", "neutral", 20, 3)
+    L.add("mine", "neutral", 42, 35)
+    L.add("factory", "neutral", 20, 33, tank="siege")
+    L.add("factory", "neutral", 41, 2, tank="battle")
+    L.add("radar", "neutral", 22, 18)
+    L.add("radar", "neutral", 40, 20)
+    L.scatter("#", 14, (1, 63), (0, 40))
+    L.extra["air"] = {"player": {"gunship": 3, "fighter": 1}, "enemy": {"bomber": 2}}
+    L.extra["ai"] = {"income": 1.3}
+    L.write("level_03", {
+        "name": "Black River",
+        "objective": "Capture the enemy HQ across the river.",
+        "briefing": [
+            "The Black River is too deep and too poisoned to ford. Three bridge lines cross it: north, south, and through the island in the middle, where a power plant and a tech center sit.",
+            "The enemy is flying from two airfields. Your flak factory and gunship airfield are your answer: three gunships are fuelled and waiting.",
+            "Gunships circle a point and strafe it, and they can be shot down. Bombers carpet-bomb a line. Hold the power plant and everything you build comes faster.",
+        ],
+        "you_have": ["3 gunships and a fighter strike in reserve", "A flak tank factory and a gunship airfield"],
+        "enemy_has": ["A bomber airfield and a gunship airfield", "2 bombers ready to fly", "+30% income"],
+        "start_gold": {"player": 600, "enemy": 600},
+    })
+
+
+def level_04():
+    """Iron Lab: take the enemy's Super Lab before its walking war machines overwhelm you."""
+    L = Level(60, 40, 13)
+    # The lab compound: a rock wall with two gates, on the enemy's side of the map.
+    L.wall(33, 13, 45, 26, gaps={(33, 19), (33, 20), (39, 26), (40, 26), (39, 13), (40, 13)})
+    L.blob(18, 8, 5, 3, "T")
+    L.blob(18, 32, 5, 3, "T")
+    L.blob(27, 20, 2, 3, "^")
+    for _ in range(6):
+        L.ridge(L.rng.randrange(8, 30), L.rng.randrange(1, 39), L.rng.uniform(0, math.pi), 4)
+    L.add("hq", "player", 3, 18)
+    L.add("factory", "player", 9, 11, tank="siege", tier=2)
+    L.add("factory", "player", 9, 26, tank="battle")
+    L.add("power", "player", 4, 4)
+    L.add("mine", "player", 4, 33)
+    L.add("lab", "enemy", 38, 18, id="lab")
+    L.add("hq", "enemy", 55, 19)
+    L.add("factory", "enemy", 50, 8, tank="battle", tier=2)
+    L.add("factory", "enemy", 50, 29, tank="flame", tier=2)
+    L.add("mine", "enemy", 55, 3)
+    L.add("tech", "enemy", 55, 34)
+    L.add("mine", "neutral", 22, 2)
+    L.add("mine", "neutral", 22, 36)
+    L.add("tech", "neutral", 26, 13)
+    L.add("radar", "neutral", 27, 25)
+    L.add("airfield", "neutral", 14, 17, plane="bomber")
+    L.extra["turrets"] = [
+        {"team": "enemy", "kind": "cannon", "cell": [35, 17]}, {"team": "enemy", "kind": "cannon", "cell": [35, 22]},
+        {"team": "enemy", "kind": "gun", "cell": [37, 24]}, {"team": "enemy", "kind": "gun", "cell": [42, 15]},
+        {"team": "enemy", "kind": "aa", "cell": [43, 22]}, {"team": "enemy", "kind": "aa", "cell": [36, 15]},
+    ]
+    L.extra["start_tech"] = {"player": 60, "enemy": 150}
+    L.extra["air"] = {"player": {"bomber": 2}}
+    L.extra["goal"] = {"type": "capture", "ids": ["lab"]}
+    L.write("level_04", {
+        "name": "Iron Lab",
+        "objective": "Capture the enemy's Super Lab inside the walled compound.",
+        "briefing": [
+            "Behind those walls the enemy has a Super Lab turning out Juggernauts: walking gun platforms with twin cannons and anti-air missiles. Every few minutes another one walks out of the gate.",
+            "You don't need their HQ. Take the lab and the machines stop coming. The compound has two gates, west and south, both covered by cannons.",
+            "Your tier-2 siege factory and a power plant are ready, and two bombers are fuelled. There's a neutral bomber airfield in the middle of the map.",
+        ],
+        "you_have": ["A tier-2 siege tank factory", "A power plant (faster production)", "2 bombers", "60 tech"],
+        "enemy_has": ["A Super Lab building Juggernauts", "Two tier-2 factories", "Cannons on both gates", "150 tech"],
+        "start_gold": {"player": 800, "enemy": 600},
+    })
+
+
+def level_05():
+    """Last Stand: hold a canyon base against a much bigger enemy until relief arrives."""
+    L = Level(64, 40, 17)
+    # Your canyon: high ground walls around a western basin with three passes.
+    L.blob(9, 20, 9, 16, "^", rough=0.1)
+    L.wall(1, 2, 19, 37, gaps={(19, 9), (19, 10), (19, 19), (19, 20), (19, 21), (19, 30), (19, 31)})
+    L.blob(28, 10, 4, 3, "T")
+    L.blob(28, 30, 4, 3, "T")
+    L.blob(36, 20, 4, 6, "T")
+    for _ in range(8):
+        L.ridge(L.rng.randrange(22, 50), L.rng.randrange(1, 39), L.rng.uniform(0, math.pi), 4)
+    L.add("hq", "player", 5, 18)
+    L.add("factory", "player", 11, 9, tank="battle", tier=2)
+    L.add("factory", "player", 11, 28, tank="flak")
+    L.add("power", "player", 4, 11)
+    L.add("mine", "player", 4, 26)
+    L.add("tech", "player", 13, 19)
+    L.add("hq", "enemy", 58, 6)
+    L.add("hq", "enemy", 58, 31)
+    L.add("factory", "enemy", 46, 4, tank="battle", tier=2)
+    L.add("factory", "enemy", 46, 33, tank="flame", tier=2)
+    L.add("factory", "enemy", 50, 18, tank="siege", tier=3)
+    L.add("lab", "enemy", 57, 18)
+    L.add("airfield", "enemy", 40, 11, plane="bomber")
+    L.add("airfield", "enemy", 40, 26, plane="gunship")
+    L.add("mine", "enemy", 52, 12)
+    L.add("mine", "enemy", 52, 26)
+    L.add("mine", "neutral", 26, 19)
+    L.add("radar", "neutral", 30, 2)
+    L.extra["turrets"] = [
+        {"team": "player", "kind": "gun", "cell": [17, 8]}, {"team": "player", "kind": "gun", "cell": [17, 22]},
+        {"team": "player", "kind": "cannon", "cell": [17, 19]}, {"team": "player", "kind": "aa", "cell": [15, 15]},
+        {"team": "player", "kind": "gun", "cell": [17, 32]},
+    ]
+    L.extra["air"] = {"player": {"fighter": 2, "bomber": 2}}
+    L.extra["ai"] = {"income": 1.6}
+    L.extra["goal"] = {"type": "survive", "seconds": 720}
+    L.write("level_05", {
+        "name": "Last Stand",
+        "objective": "Hold your canyon base for 12 minutes.",
+        "briefing": [
+            "We're cut off. Two enemy HQs, three factories, a Super Lab and two airfields are closing on our canyon. Relief is twelve minutes out.",
+            "The canyon has three passes. Our side is high ground: turrets and tanks up here outrange anything coming up the slopes. Make every gold piece count.",
+            "Two fighter strikes and two bombers are standing by. Save the bombers for the big pushes.",
+        ],
+        "you_have": ["A fortified high-ground canyon with 5 turrets", "Battle (tier 2) and flak factories, a power plant", "2 fighters and 2 bombers", "1500 gold"],
+        "enemy_has": ["2 HQs (two UFOs)", "3 factories up to tier 3", "A Super Lab and two airfields", "+60% income"],
+        "start_gold": {"player": 1500, "enemy": 900},
+    })
+
+
+ALL = {"level_01": level_01, "level_02": level_02, "level_03": level_03, "level_04": level_04, "level_05": level_05}
+
+if __name__ == "__main__":
+    for name in (sys.argv[1:] or list(ALL)):
+        ALL[name]()

@@ -38,6 +38,7 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
 	radius = 0.8
 	bar_height = 2.4
 	position = Defs.cell_to_world(cell)
+	position.y = game.height_at(position)
 	# Face the map centre until there's something to shoot at.
 	var centre := Vector3(game.map_size.x, 0.0, game.map_size.y) * Defs.TILE * 0.5
 	yaw = atan2(-(centre.x - position.x), -(centre.z - position.z))
