@@ -65,8 +65,8 @@ func assign_tank(t: Tank) -> void:
 		if b.team == team:
 			continue
 		var s := b.flat_distance_to(t.global_position)
-		if b.kind == "mine" or b.kind == "factory":
-			s *= 0.7
+		# Prize buildings: closer counts for more the more valuable the building.
+		s *= float({"mine": 0.7, "factory": 0.7, "lab": 0.6, "power": 0.75, "airfield": 0.8, "tech": 0.8}.get(b.kind, 1.0))
 		if b.team == Team.NEUTRAL:
 			s *= 0.85
 		if b.hp < b.max_hp * 0.5:
