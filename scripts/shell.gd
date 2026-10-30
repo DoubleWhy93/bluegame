@@ -18,6 +18,8 @@ var _arc := 0.0
 var splash := 0.0
 ## Cluster shells: this many bomblets scatter from the impact.
 var cluster := 0
+## Artillery: fraction of damage dealt to units (vs. full damage to structures).
+var unit_factor := 1.0
 var _streak: Line2D
 var _round: Node2D
 
@@ -95,7 +97,7 @@ func _process(delta: float) -> void:
 
 func _impact() -> void:
 	if splash > 0.0:
-		game.damage_area(team, _to, splash, damage)
+		game.damage_area(team, _to, splash, damage, unit_factor)
 		Fx.heavy_impact(game.world, Vector3(_to.x, 0.0, _to.z), 1.2 + splash * 0.3)
 		_scatter_bomblets()
 	elif hit and is_instance_valid(target) and target.is_alive():
@@ -116,6 +118,7 @@ func _scatter_bomblets() -> void:
 		var g := game
 		var t := team
 		var dmg := damage * 0.3
+		var uf := unit_factor
 		game.get_tree().create_timer(0.15 + i * 0.1).timeout.connect(func() -> void:
-			g.damage_area(t, p, 1.2, dmg)
+			g.damage_area(t, p, 1.2, dmg, uf)
 			Fx.explosion(g.world, p + Vector3.UP * 0.2, 0.7))

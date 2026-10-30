@@ -71,13 +71,13 @@ const TURRET_ORDER := ["gun", "aa", "cannon"]
 const TANKS := {
 	"battle": {
 		"name": "Battle Tank", "weapon": "shell", "interval": 11.0 / PACE,
-		"hp": 240.0, "speed": 3.6 * PACE, "range": 11.0, "damage": 42.0, "cooldown": 3.0 / PACE, "pen": 100.0,
+		"hp": 250.0, "speed": 3.6 * PACE, "range": 11.0, "damage": 42.0, "cooldown": 2.6 / PACE, "pen": 100.0,
 		"armor_front": 120.0, "armor_side": 65.0, "armor_rear": 40.0, "turret_speed": 70.0 * PACE,
 	},
 	"flame": {
 		"name": "Flame Tank", "weapon": "flame", "interval": 13.0 / PACE,
-		"hp": 300.0, "speed": 3.3 * PACE, "range": 4.5, "damage": 13.0, "cooldown": 0.3 / PACE, "pen": 0.0,
-		"armor_front": 130.0, "armor_side": 80.0, "armor_rear": 45.0, "turret_speed": 90.0 * PACE,
+		"hp": 230.0, "speed": 3.2 * PACE, "range": 4.5, "damage": 7.5, "cooldown": 0.3 / PACE, "pen": 0.0,
+		"armor_front": 100.0, "armor_side": 60.0, "armor_rear": 40.0, "turret_speed": 90.0 * PACE,
 		"cone": 32.0,
 	},
 	"siege": {
@@ -85,12 +85,14 @@ const TANKS := {
 		"hp": 190.0, "speed": 2.6 * PACE, "range": 19.0, "min_range": 5.0, "damage": 85.0, "cooldown": 5.0 / PACE, "pen": 0.0,
 		"armor_front": 90.0, "armor_side": 50.0, "armor_rear": 35.0, "turret_speed": 35.0 * PACE,
 		"splash": 2.2, "deploy": 1.2 / PACE,
+		# Shells are built for buildings and dug-in turrets; against tanks they do this fraction.
+		"unit_factor": 0.45,
 	},
 	"flak": {
 		"name": "Flak Tank", "weapon": "flak", "interval": 12.0 / PACE,
 		"hp": 200.0, "speed": 3.8 * PACE, "range": 12.0, "damage": 20.0, "cooldown": 0.5 / PACE, "pen": 0.0,
 		"armor_front": 90.0, "armor_side": 55.0, "armor_rear": 35.0, "turret_speed": 110.0 * PACE,
-		"ground_factor": 0.3,
+		"ground_factor": 0.2,
 	},
 }
 const TANK_ORDER := ["battle", "flame", "siege", "flak"]

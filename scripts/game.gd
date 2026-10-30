@@ -730,11 +730,12 @@ func ufo_strategic_target(t: int, from: Vector3) -> Entity:
 	return best
 
 
-func damage_area(t: int, p: Vector3, r: float, amount: float) -> void:
+## `unit_mult` scales the damage to units (tanks, aircraft) only, e.g. artillery built for structures.
+func damage_area(t: int, p: Vector3, r: float, amount: float, unit_mult := 1.0) -> void:
 	for list: Array in [units.duplicate(), turrets.duplicate(), buildings]:
 		for e: Entity in list:
 			if is_instance_valid(e) and e.is_alive() and Team.hostile(t, e.team) and e.flat_distance_to(p) <= r:
-				e.take_damage(amount, t)
+				e.take_damage(amount * (unit_mult if e is Unit else 1.0), t)
 
 
 # --- Turrets & strikes -----------------------------------------------------

@@ -21,6 +21,7 @@ var splash := 0.0
 var cone := 30.0
 var deploy_time := 0.0
 var ground_factor := 1.0
+var unit_factor := 1.0
 var armor_front := 110.0
 var armor_side := 60.0
 var armor_rear := 40.0
@@ -50,6 +51,7 @@ func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
 	cone = float(d.get("cone", 30.0))
 	deploy_time = float(d.get("deploy", 0.0))
 	ground_factor = float(d.get("ground_factor", 1.0))
+	unit_factor = float(d.get("unit_factor", 1.0))
 	max_hp = d.hp
 	hp = max_hp
 	speed = d.speed
@@ -310,9 +312,11 @@ func _fire_artillery(target: Entity) -> void:
 				var m := muzzle_position()
 				var s := Shell.lob(game, team, m, p, damage * 0.45, splash * 0.8)
 				s.cluster = 3
+				s.unit_factor = unit_factor
 				Fx.muzzle_blast(game.world, m, Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)), 0.7))
 		return
 	var shell := Shell.lob(game, team, muzzle, point, damage, splash)
+	shell.unit_factor = unit_factor
 	if tier >= 2:
 		shell.cluster = 4
 	Fx.muzzle_blast(game.world, muzzle, forward, 1.3)
