@@ -388,7 +388,136 @@ def level_05():
     })
 
 
-ALL = {"level_01": level_01, "level_02": level_02, "level_03": level_03, "level_04": level_04, "level_05": level_05}
+def level_06():
+    """Pincer: two enemy HQs attack from north and south at once; split your forces or lose one flank."""
+    L = Level(56, 48, 31)
+    L.river(28, 0.0, 2, rows=range(16, 32))
+    L.bridge_rows([23, 24])
+    L.blob(28, 7, 6, 3, "^")
+    L.blob(28, 41, 6, 3, "^")
+    L.blob(12, 12, 4, 3, "T")
+    L.blob(12, 36, 4, 3, "T")
+    for _ in range(8):
+        L.ridge(L.rng.randrange(4, 52), L.rng.randrange(14, 34), L.rng.uniform(0, math.pi), 4)
+    L.add("hq", "player", 4, 22)
+    L.add("factory", "player", 10, 15, tank="battle")
+    L.add("factory", "player", 10, 30, tank="flak")
+    L.add("mine", "player", 4, 29)
+    L.add("mine", "player", 4, 16)
+    L.add("power", "player", 15, 22)
+    L.add("hq", "enemy", 47, 3)
+    L.add("hq", "enemy", 47, 42)
+    L.add("factory", "enemy", 40, 4, tank="battle")
+    L.add("factory", "enemy", 40, 41, tank="flame")
+    L.add("mine", "enemy", 51, 10)
+    L.add("mine", "enemy", 51, 36)
+    L.add("airfield", "enemy", 46, 22, plane="gunship")
+    L.add("tech", "neutral", 27, 6)
+    L.add("tech", "neutral", 27, 40)
+    L.add("radar", "neutral", 22, 23)
+    L.add("factory", "neutral", 33, 22, tank="siege")
+    L.add("mine", "neutral", 20, 4)
+    L.add("mine", "neutral", 20, 42)
+    L.extra["air"] = {"player": {"fighter": 2}}
+    L.extra["ai"] = {"income": 1.15}
+    L.write("level_06", {
+        "name": "Pincer",
+        "objective": "Capture both enemy HQs, north and south.",
+        "briefing": [
+            "Two enemy columns are converging on us, one from each flank. Each has its own HQ and factory, and a gunship airfield sits between them in the east.",
+            "A single army can't be in two places. Use rally points to send each factory's tanks to its own flank, and turrets to hold the side you're not attacking.",
+            "The high ground at the north and south edges overlooks both approaches, with a tech center on each.",
+        ],
+        "you_have": ["Battle and flak factories, two mines, a power plant", "2 fighter strikes"],
+        "enemy_has": ["Two HQs (two UFOs), each with its own factory and mine", "A gunship airfield", "+15% income"],
+        "start_gold": {"player": 550, "enemy": 450},
+    })
+
+
+def level_07():
+    """Scorched Earth: no mines at home, a big stockpile, and every mine in contested ground."""
+    L = Level(60, 40, 41)
+    L.blob(30, 20, 7, 5, "T")
+    for _ in range(8):
+        L.ridge(L.rng.randrange(4, 28), L.rng.randrange(1, 39), L.rng.uniform(0, math.pi), 4, mirror=True)
+    L.add("hq", "player", 3, 18, mirror=True)
+    L.add("factory", "player", 9, 11, mirror=True, tank="battle")
+    L.add("factory", "player", 9, 25, mirror=True, tank="siege")
+    L.add("tech", "player", 3, 30, mirror=True)
+    L.add("mine", "neutral", 18, 5, mirror=True)
+    L.add("mine", "neutral", 22, 18, mirror=True)
+    L.add("mine", "neutral", 18, 31, mirror=True)
+    L.add("mine", "neutral", 26, 9, mirror=True)
+    L.add("radar", "neutral", 13, 2, mirror=True)
+    L.add("power", "neutral", 29, 19)
+    L.write("level_07", {
+        "name": "Scorched Earth",
+        "objective": "Capture the enemy HQ. There are no mines at home; the gold is all out in the open.",
+        "briefing": [
+            "The war has stripped the land around both bases. Every working gold mine is out in no-man's land, and so is the only power plant, hidden in the dead forest at the centre.",
+            "You start rich and so does the enemy. Whoever spends that money winning the mines will own the second half of the battle.",
+            "Turrets can only be built next to your own buildings, so each mine you take is also a foothold.",
+        ],
+        "you_have": ["2000 gold, no income", "Battle and siege factories and a tech center"],
+        "enemy_has": ["The same, mirrored"],
+        "start_gold": {"player": 2000, "enemy": 2000},
+    })
+
+
+def level_08():
+    """The Gauntlet: a long valley with three turret lines and a Super Lab halfway up for whoever takes it."""
+    L = Level(80, 28, 51)
+    for x in range(L.w):
+        for y in list(range(0, 3)) + list(range(25, 28)):
+            L.set(x, y, "#")
+    for x in (24, 25, 46, 47, 64, 65):
+        for y in range(3, 25):
+            if not (11 <= y <= 16):
+                L.set(x, y, "^")
+    L.blob(14, 6, 4, 2, "T")
+    L.blob(56, 21, 4, 2, "T")
+    for _ in range(10):
+        L.ridge(L.rng.randrange(8, 76), L.rng.randrange(4, 24), L.rng.uniform(-0.3, 0.3), 3)
+    L.add("hq", "player", 2, 12)
+    L.add("factory", "player", 8, 5, tank="battle", tier=2)
+    L.add("factory", "player", 8, 19, tank="siege", tier=2)
+    L.add("mine", "player", 2, 20)
+    L.add("tech", "player", 2, 4)
+    L.add("airfield", "player", 15, 12, plane="bomber")
+    L.add("lab", "neutral", 35, 12)
+    L.add("power", "neutral", 54, 5)
+    L.add("mine", "neutral", 54, 20)
+    L.add("hq", "enemy", 75, 12)
+    L.add("factory", "enemy", 70, 5, tank="battle", tier=2)
+    L.add("factory", "enemy", 70, 19, tank="flame", tier=2)
+    L.add("mine", "enemy", 76, 20)
+    L.add("radar", "enemy", 76, 4)
+    L.extra["turrets"] = [
+        {"team": "enemy", "kind": "gun", "cell": [27, 11]}, {"team": "enemy", "kind": "gun", "cell": [27, 16]},
+        {"team": "enemy", "kind": "aa", "cell": [28, 13]},
+        {"team": "enemy", "kind": "cannon", "cell": [49, 11]}, {"team": "enemy", "kind": "cannon", "cell": [49, 16]},
+        {"team": "enemy", "kind": "aa", "cell": [50, 13]}, {"team": "enemy", "kind": "gun", "cell": [50, 9]},
+        {"team": "enemy", "kind": "cannon", "cell": [67, 11]}, {"team": "enemy", "kind": "cannon", "cell": [67, 16]},
+        {"team": "enemy", "kind": "aa", "cell": [68, 13]}, {"team": "enemy", "kind": "aa", "cell": [68, 9]},
+    ]
+    L.extra["air"] = {"player": {"bomber": 1}}
+    L.extra["start_tech"] = {"player": 100}
+    L.write("level_08", {
+        "name": "The Gauntlet",
+        "objective": "Fight up the valley and capture the enemy HQ.",
+        "briefing": [
+            "The only road east runs up a narrow valley. The enemy has blocked it with three ridges of high ground, each pass held by turrets that get stronger the further you go.",
+            "Halfway up, between the first and second lines, stands an abandoned Super Lab. Take it and Juggernauts will fight for you.",
+            "Siege tanks outrange turrets, so bring them up behind the battle tanks. Your bomber airfield keeps the bombers coming.",
+        ],
+        "you_have": ["Tier-2 battle and siege factories", "A bomber airfield and one bomber ready", "100 tech"],
+        "enemy_has": ["Three turret lines on high ground", "Tier-2 battle and flame factories, a radar"],
+        "start_gold": {"player": 900, "enemy": 700},
+    })
+
+
+ALL = {"level_01": level_01, "level_02": level_02, "level_03": level_03, "level_04": level_04, "level_05": level_05,
+       "level_06": level_06, "level_07": level_07, "level_08": level_08}
 
 if __name__ == "__main__":
     for name in (sys.argv[1:] or list(ALL)):

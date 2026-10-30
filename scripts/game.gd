@@ -13,7 +13,7 @@ extends Node
 ##   --zoom=N, --look=X,Z camera zoom (1 = sprites drawn as rendered) and world point to look at
 
 ## The mission list, in campaign order (levels/<name>.json, map art assets/sprites/<name>.jpg).
-const LEVELS := ["level_01", "level_02", "level_03", "level_04", "level_05"]
+const LEVELS := ["level_01", "level_02", "level_03", "level_04", "level_05", "level_06", "level_07", "level_08"]
 ## Level to load; set by the menu before it switches to the game scene.
 static var level_name := "level_01"
 
@@ -350,7 +350,9 @@ func nearest_free_cell(c: Vector2i) -> Vector2i:
 					continue
 				var n := c + Vector2i(dx, dy)
 				if is_walkable(n):
-					var d := float(dx * dx + dy * dy)
+					# A little jitter breaks ties randomly; a fixed scan order would always favour one side
+					# of the map.
+					var d := float(dx * dx + dy * dy) + randf() * 0.5
 					if d < best_d:
 						best_d = d
 						best = n
@@ -412,7 +414,7 @@ func claim_cell(t: Tank, c: Vector2i) -> Vector2i:
 				for nx in range(-1, 2):
 					if (nx != 0 or ny != 0) and _claimed_by_other(n + Vector2i(nx, ny), t):
 						crowd += 1
-			var s := Vector2(dx, dy).length() + crowd * 0.9
+			var s := Vector2(dx, dy).length() + crowd * 0.9 + randf() * 0.3
 			if s < best_s:
 				best_s = s
 				best = n
