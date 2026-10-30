@@ -16,6 +16,8 @@ var _duration := 0.1
 var _arc := 0.0
 ## Artillery: lands on a ground point and damages everything within `splash` metres.
 var splash := 0.0
+## Cluster shells: this many bomblets scatter from the impact.
+var cluster := 0
 var _streak: Line2D
 var _round: Node2D
 
@@ -64,6 +66,17 @@ static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_dama
 	return s
 
 
+## A homing anti-air missile (flak tier 3): fast, always hits, smoke trail.
+static func missile(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_damage: float) -> Shell:
+	var s := Shell.fire(p_game, p_team, from, p_target, p_damage, 0.0, true)
+	s._duration = maxf(from.distance_to(p_target.aim_point()) / 22.0, 0.2)
+	s._arc = 0.8
+	s._streak.queue_free()
+	s._round = Fx.artillery_round()
+	Fx.place_round(s._round, from)
+	return s
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	if hit and is_instance_valid(target) and target.is_alive():
@@ -84,12 +97,25 @@ func _impact() -> void:
 	if splash > 0.0:
 		game.damage_area(team, _to, splash, damage)
 		Fx.heavy_impact(game.world, Vector3(_to.x, 0.0, _to.z), 1.2 + splash * 0.3)
+		_scatter_bomblets()
 	elif hit and is_instance_valid(target) and target.is_alive():
 		target.receive_shell(damage, pen, team, _from)
 	else:
 		Fx.explosion(game.world, Vector3(_to.x, 0.2, _to.z), 0.55)
 	if _round != null:
 		Fx.end_round(_round)
-	else:
+	elif is_instance_valid(_streak):
 		_streak.queue_free()
 	queue_free()
+
+
+func _scatter_bomblets() -> void:
+	for i in cluster:
+		var a := randf() * TAU
+		var p := _to + Vector3(cos(a), 0.0, sin(a)) * randf_range(1.2, 2.8)
+		var g := game
+		var t := team
+		var dmg := damage * 0.3
+		game.get_tree().create_timer(0.15 + i * 0.1).timeout.connect(func() -> void:
+			g.damage_area(t, p, 1.2, dmg)
+			Fx.explosion(g.world, p + Vector3.UP * 0.2, 0.7))

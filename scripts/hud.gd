@@ -250,7 +250,15 @@ func _update_factory_panel() -> void:
 		(_type_buttons["badge"] as Label).text = "T%d" % f.tier
 	_factory_title.text = f.display_name()
 	var cost := f.upgrade_cost()
-	_factory_info.text = "Next tank in %ds  ·  right-click ground: rally point" % int(ceilf(f.production_interval() - f.timer))
+	var info := "Next tank in %ds" % int(ceilf(f.production_interval() - f.timer))
+	if f.tier >= 2:
+		var abs_now: Array[String] = []
+		for t in range(2, f.tier + 1):
+			abs_now.append(String(Defs.ABILITIES[f.tank_type][t].name))
+		info += "  ·  " + ", ".join(abs_now)
+	elif f.upgrade_cost() > 0:
+		info += "  ·  next: " + String(Defs.ABILITIES[f.tank_type][2].name)
+	_factory_info.text = info + "  ·  right-click ground: rally"
 	if cost < 0:
 		_upgrade_label.text = "max"
 		_upgrade_button.disabled = true
@@ -258,7 +266,8 @@ func _update_factory_panel() -> void:
 	else:
 		_upgrade_label.text = "%d tech" % cost
 		_upgrade_button.disabled = float(game.tech[Team.PLAYER]) < cost
-		_upgrade_button.tooltip_text = "Upgrade to tier %d for %d tech  [U]" % [f.tier + 1, cost]
+		var ab: Dictionary = Defs.ABILITIES[f.tank_type][f.tier + 1]
+		_upgrade_button.tooltip_text = "Upgrade to tier %d for %d tech  [U]\nUnlocks %s: %s" % [f.tier + 1, cost, ab.name, ab.desc]
 
 
 func toast(text: String, color := Color.WHITE) -> void:

@@ -60,11 +60,22 @@ func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
 	armor_rear = d.armor_rear
 	turret_speed = deg_to_rad(float(d.turret_speed))
 	hull_turn = deg_to_rad(110.0 - 15.0 * tier) * Defs.PACE * 1.6
+	# Upgrade abilities that change stats (see Defs.ABILITIES).
+	if kind == "battle" and tier >= 2:
+		pen *= 1.7
+	if kind == "flame" and tier >= 3:
+		attack_range += 1.5
+	if kind == "flak" and tier >= 2:
+		attack_range += 2.5
 	radius = 0.6 + 0.08 * tier
 	bar_height = 1.7 + 0.15 * tier
 	explosion_size = 1.4 + 0.2 * tier
 	view = TankView.new()
 	(view as TankView).setup(self)
+
+
+var _flame_shots := 0
+var _missile_cooldown := 0.0
 
 
 func display_name() -> String:
@@ -212,6 +223,11 @@ func _update_movement(delta: float) -> void:
 	_still = _still + delta if vel.length() < 0.1 else 0.0
 
 
+func _process(delta: float) -> void:
+	_missile_cooldown -= delta
+	super._process(delta)
+
+
 func _ready_to_fire(target: Entity) -> bool:
 	if weapon == "artillery" and (_move_order or _still < deploy_time):
 		return false
@@ -248,6 +264,9 @@ func _fire_flame() -> void:
 			to.y = 0.0
 			if e is Building or to.length() < 0.5 or rad_to_deg(forward.angle_to(to.normalized())) <= cone:
 				e.take_damage(damage, team)
+	_flame_shots += 1
+	if tier >= 2 and _flame_shots % 3 == 0:
+		Napalm.spawn(game, team, global_position + forward * attack_range * 0.8, damage * 0.6)
 
 
 ## Lobs a shell at the target's position; it scatters more at long range and splashes on landing.
@@ -260,8 +279,24 @@ func _fire_artillery(target: Entity) -> void:
 	if target is Building:
 		point = (target as Building).closest_point(global_position, 0.8)
 	point += Vector3(cos(a), 0.0, sin(a)) * spread
-	Shell.lob(game, team, muzzle, point, damage, splash)
-	Fx.muzzle_blast(game.world, muzzle, Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)), 1.3)
+	var forward := Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw))
+	if tier >= 3:
+		# Rocket barrage: four rockets in quick succession, scattered around the aim point.
+		for i in 4:
+			var p := point + Vector3(randf_range(-2.0, 2.0), 0.0, randf_range(-2.0, 2.0))
+			var delay := i * 0.18
+			get_tree().create_timer(delay).timeout.connect(func() -> void:
+				if not is_instance_valid(self) or not is_alive():
+					return
+				var m := muzzle_position()
+				var s := Shell.lob(game, team, m, p, damage * 0.45, splash * 0.8)
+				s.cluster = 3
+				Fx.muzzle_blast(game.world, m, Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)), 0.7))
+		return
+	var shell := Shell.lob(game, team, muzzle, point, damage, splash)
+	if tier >= 2:
+		shell.cluster = 4
+	Fx.muzzle_blast(game.world, muzzle, forward, 1.3)
 
 
 func _fire_flak(target: Entity) -> void:
@@ -278,6 +313,14 @@ func _fire_flak(target: Entity) -> void:
 		else:
 			Fx.explosion(game.world, hit + scatter * 0.4, 0.35)
 	target.take_damage(damage * (1.0 if target.is_air else ground_factor), team, false)
+	if target.is_air and tier >= 2:
+		# Proximity fuze: the burst also catches other aircraft close by.
+		for u in game.units.duplicate():
+			if u != target and u.is_air and u.is_alive() and Team.hostile(team, u.team) and u.global_position.distance_to(hit) < 2.8:
+				u.take_damage(damage * 0.5, team, false)
+	if target.is_air and tier >= 3 and _missile_cooldown <= 0.0:
+		_missile_cooldown = 3.5 / Defs.PACE
+		Shell.missile(game, team, muzzle, target, damage * 3.0)
 
 
 func _fire_shell(target: Entity) -> void:
@@ -292,6 +335,15 @@ func _fire_shell(target: Entity) -> void:
 	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
 	Fx.muzzle_flash(game.world, muzzle, 1.1)
 	Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
+	if tier >= 3:
+		# Twin cannon: the second barrel fires a moment later.
+		get_tree().create_timer(0.3).timeout.connect(func() -> void:
+			if not is_instance_valid(self) or not is_alive() or not is_instance_valid(target) or not target.is_alive():
+				return
+			var m := muzzle_position()
+			Shell.fire(game, team, m, target, damage, pen, randf() < chance)
+			Fx.muzzle_flash(game.world, m, 1.1)
+			(view as TankView).on_fired(RECOIL.get(weapon, 0.1)))
 
 
 ## Muzzle tip in world space, from the sprite sheet's turret pivot and gun length.
@@ -302,3 +354,12 @@ func muzzle_position() -> Vector3:
 	var m: Array = d.get("muzzle_override", d.get("muzzle", [1.6, 0.8]))
 	var pivot := global_position + Vector3(-sin(hull_yaw), 0.0, -cos(hull_yaw)) * float(piv[1])
 	return pivot + Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)) * float(m[0]) + Vector3.UP * float(m[1])
+
+
+func _on_depleted(attacker_team: int) -> void:
+	if kind == "flame" and tier >= 3:
+		# Fuel bomb: the tanks go up, burning everything around.
+		game.damage_area(team, global_position, 3.2, damage * 9.0)
+		Fx.heavy_impact(game.world, global_position, 2.4)
+		Napalm.spawn(game, team, global_position, damage * 0.8)
+	super._on_depleted(attacker_team)

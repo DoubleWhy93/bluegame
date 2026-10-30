@@ -4,7 +4,7 @@ extends RefCounted
 
 const TILE := 2.0
 ## Overall game pace: movement, rates of fire, production and income are all scaled by this.
-const PACE := 0.6
+const PACE := 0.5
 
 const BUILDINGS := {
 	"hq": {"name": "Headquarters", "size": Vector2i(3, 3), "hp": 3200.0, "height": 3.6},
@@ -68,6 +68,26 @@ const TANKS := {
 	},
 }
 const TANK_ORDER := ["battle", "flame", "siege", "flak"]
+## What each upgrade unlocks, on top of the per-tier stat boosts (TIER). Implemented in tank.gd.
+const ABILITIES := {
+	"battle": {
+		2: {"name": "Sabot rounds", "desc": "Much better armour penetration."},
+		3: {"name": "Twin cannon", "desc": "Fires a second shell right after the first."},
+	},
+	"flame": {
+		2: {"name": "Napalm", "desc": "Leaves burning ground that keeps damaging."},
+		3: {"name": "Fuel bomb", "desc": "Longer reach; explodes on death, burning everything nearby."},
+	},
+	"siege": {
+		2: {"name": "Cluster shells", "desc": "Each shell scatters bomblets around the impact."},
+		3: {"name": "Rocket barrage", "desc": "Fires a salvo of four rockets."},
+	},
+	"flak": {
+		2: {"name": "Proximity fuze", "desc": "Bursts also hit nearby aircraft; longer range."},
+		3: {"name": "SAM battery", "desc": "Adds heavy homing missiles against aircraft."},
+	},
+}
+
 ## Per-tier multipliers (index = tier - 1).
 const TIER := {
 	"hp": [1.0, 1.4, 1.85],
@@ -75,6 +95,8 @@ const TIER := {
 	"armor": [1.0, 1.2, 1.45],
 	"speed": [1.08, 1.0, 0.9],
 	"cooldown": [1.0, 0.92, 0.85],
+	# Bigger tanks take longer to build.
+	"build_time": [1.0, 1.3, 1.6],
 }
 ## Chance to hit: from `near` at point blank to `far` at max range, reduced when either side is moving.
 const ACCURACY := {"near": 0.92, "far": 0.6, "moving_shooter": 0.65, "moving_target": 0.85}
@@ -92,6 +114,11 @@ const UFO_VALUE := {"hq": 12.0, "mine": 24.0, "factory": 20.0, "radar": 16.0, "t
 
 
 ## Stats for a tank type at a tier (1-3), with the tier multipliers applied.
+## True when a tank of this tier has the ability unlocked at `at_tier` (abilities stack upward).
+static func has_ability(tier: int, at_tier: int) -> bool:
+	return tier >= at_tier
+
+
 static func tank_stats(kind: String, tier: int) -> Dictionary:
 	var d: Dictionary = TANKS[kind].duplicate()
 	var i := clampi(tier, 1, MAX_TIER) - 1

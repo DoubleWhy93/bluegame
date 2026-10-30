@@ -69,7 +69,7 @@ func closest_point(p: Vector3, inset := 0.0) -> Vector3:
 
 
 func production_interval() -> float:
-	return float(Defs.TANKS[tank_type].interval)
+	return float(Defs.TANKS[tank_type].interval) * float(Defs.TIER.build_time[tier - 1])
 
 
 ## Tech points to reach the next tier, or -1 at the top tier.
