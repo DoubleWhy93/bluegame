@@ -153,9 +153,15 @@ func _think_turrets() -> void:
 	game.place_turret(team, kind, best_cell)
 
 
-## Use a fighter strike on the densest cluster of enemy units and turrets.
+## Use reserve aircraft: fighters and bombers on the densest cluster of enemy units and turrets,
+## gunships on enemy ground forces that have little AA cover.
 func _think_strike() -> void:
-	if int(game.strike_charges[team]) <= 0:
+	if int(game.air[team].gunship) > 0:
+		var tgt := _gunship_target()
+		if tgt != Vector3.INF:
+			game.call_air(team, "gunship", tgt)
+	var kind := "bomber" if int(game.air[team].bomber) > 0 else "fighter"
+	if int(game.air[team][kind]) <= 0:
 		return
 	var r: float = Defs.STRIKE.radius
 	var candidates: Array[Vector3] = []
@@ -179,4 +185,16 @@ func _think_strike() -> void:
 			best_v = v
 			best = c
 	if best_v >= 3.0:
-		game.call_strike(team, best)
+		game.call_air(team, kind, best)
+
+
+func _gunship_target() -> Vector3:
+	for u in game.units:
+		if u.team == opponent() and not u.is_air and game.aa_threat(u.global_position, team) == 0:
+			var near := 0
+			for o in game.units:
+				if o.team == opponent() and not o.is_air and o.flat_distance_to(u.global_position) < 5.0:
+					near += 1
+			if near >= 3:
+				return Vector3(u.global_position.x, 0.0, u.global_position.z)
+	return Vector3.INF

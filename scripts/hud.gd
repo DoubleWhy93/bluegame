@@ -15,8 +15,8 @@ var _hint: Label
 var _toast: Label
 var _toast_left := 0.0
 var _buttons := {}
-var _strike_button: Button
-var _strike_label: Label
+## Air reserve buttons: kind -> Button (its label is stored as meta "label").
+var _air_buttons := {}
 var _ufo_button: Button
 var _ufo_label: Label
 var _tech_label: Label
@@ -75,7 +75,7 @@ func _ready() -> void:
 	top.add_child(_spacer(true))
 	var help := _panel()
 	top.add_child(help)
-	help.add_child(_label("WASD / edges: pan   Wheel: zoom\nDrag: select   Right-click: move / attack\nQ: all tanks   E: UFO   1-3: turrets   F: strike\nClick a factory: U: upgrade, right-click: rally", 13, Color(0.7, 0.75, 0.8)))
+	help.add_child(_label("WASD / edges: pan   Wheel: zoom\nDrag: select   Right-click: move / attack\nQ: all tanks   E: UFO   1-3: turrets   F/B/G: fighter / bomber / gunship\nClick a factory: U: upgrade, right-click: rally", 13, Color(0.7, 0.75, 0.8)))
 
 	var toast_row := CenterContainer.new()
 	toast_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -180,10 +180,12 @@ func _ready() -> void:
 	_ufo_label = _ufo_button.get_meta("label")
 	_ufo_button.pressed.connect(game.select_ufo)
 	buttons.add_child(_ufo_button)
-	_strike_button = _icon_button(SheetIcon.make(54).add_layer("fighter", "fighter", "player", 26), "")
-	_strike_label = _strike_button.get_meta("label")
-	_strike_button.pressed.connect(game.begin_strike)
-	buttons.add_child(_strike_button)
+	for kind: String in Defs.AIRCRAFT_ORDER:
+		var sheet := kind if not Sheet.meta(kind).is_empty() else "fighter"
+		var ab := _icon_button(SheetIcon.make(54).add_layer(sheet, sheet, "player", 26), "")
+		ab.pressed.connect(game.begin_air.bind(kind))
+		buttons.add_child(ab)
+		_air_buttons[kind] = ab
 	bottom.add_child(_spacer(true))
 	var balance := Control.new()
 	balance.custom_minimum_size = Vector2(220, 0)
@@ -202,10 +204,14 @@ func _process(delta: float) -> void:
 		var b: Button = _buttons[kind]
 		b.disabled = g < int(Defs.TURRETS[kind].cost)
 		b.modulate = Color(0.6, 1.0, 1.0) if game.build_mode == kind else Color.WHITE
-	var charges := int(game.strike_charges[Team.PLAYER])
-	_strike_label.text = "Fighter Strike\n%d ready   [F]" % charges
-	_strike_button.disabled = charges <= 0
-	_strike_button.modulate = Color(0.6, 1.0, 1.0) if game.strike_mode else Color.WHITE
+	for kind: String in _air_buttons:
+		var ab: Button = _air_buttons[kind]
+		var d: Dictionary = Defs.AIRCRAFT[kind]
+		var n := int(game.air[Team.PLAYER][kind])
+		(ab.get_meta("label") as Label).text = "%s
+%d ready   [%s]" % [d.name, n, d.key]
+		ab.disabled = n <= 0
+		ab.modulate = Color(0.6, 1.0, 1.0) if game.air_mode == kind else Color.WHITE
 
 	var my_ufos := game.count_units(Team.PLAYER, true)
 	_ufo_label.text = "UFO\n%s   [E]" % ("ready" if my_ufos > 0 else "rebuilding")

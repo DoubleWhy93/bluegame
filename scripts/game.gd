@@ -20,7 +20,8 @@ var level: Dictionary = {}
 var map_size := Vector2i.ZERO
 var astar := AStarGrid2D.new()
 var gold := {Team.PLAYER: 0.0, Team.ENEMY: 0.0}
-var strike_charges := {Team.PLAYER: 0, Team.ENEMY: 0}
+## One-use aircraft in reserve per side: kind (Defs.AIRCRAFT) -> count.
+var air := {Team.PLAYER: {"fighter": 0, "bomber": 0, "gunship": 0}, Team.ENEMY: {"fighter": 0, "bomber": 0, "gunship": 0}}
 var tech := {Team.PLAYER: 0.0, Team.ENEMY: 0.0}
 var buildings: Array[Building] = []
 var turrets: Array[Turret] = []
@@ -41,7 +42,8 @@ var view: WorldView
 var hud: Hud
 
 var build_mode := ""
-var strike_mode := false
+## Aircraft kind being targeted by the player ("" when not calling an air strike).
+var air_mode := ""
 var drag_active := false
 var drag_rect := Rect2()
 var _drag_start := Vector2.ZERO
@@ -171,7 +173,7 @@ func status_line() -> String:
 		count_units(Team.PLAYER, true), count_units(Team.ENEMY, true),
 		count_turrets(Team.PLAYER), count_turrets(Team.ENEMY),
 		int(gold[Team.PLAYER]), int(gold[Team.ENEMY]),
-		int(strike_charges[Team.PLAYER]), int(strike_charges[Team.ENEMY])]
+		air_total(Team.PLAYER), air_total(Team.ENEMY)]
 
 
 func _take_screenshot() -> void:
@@ -208,6 +210,8 @@ func _spawn_buildings() -> void:
 		var b := Building.new()
 		b.setup(self, String(d.type), Vector2i(int(cell_arr[0]), int(cell_arr[1])), Team.from_string(String(d.team)),
 			String(d.get("tank", "battle")))
+		b.plane = String(d.get("plane", "bomber"))
+		b.tier = int(d.get("tier", b.tier))
 		world.add_child(b)
 		buildings.append(b)
 		for x in b.size.x:
@@ -351,6 +355,7 @@ func separation(u: Unit) -> Vector3:
 func spawn_tank(f: Building) -> void:
 	var t := Tank.new()
 	t.setup(self, f.team, f.tank_type, f.tier)
+	t.source = f
 	world.add_child(t)
 	t.global_position = Defs.cell_to_world(nearest_free_cell(f.exit_cell()))
 	t.face(Vector3(f.exit_side, 0, 0))
@@ -372,6 +377,30 @@ func upgrade_factory(t: int, f: Building) -> bool:
 	f.tier += 1
 	Fx.ring(world, f.global_position, Team.color(t), 4.0)
 	return true
+
+
+## Production speed multiplier for a side: 1 plus a boost per Power Plant it holds.
+func production_speed(t: int) -> float:
+	var n := 0
+	for b in buildings:
+		if b.team == t and b.kind == "power":
+			n += 1
+	return 1.0 + Defs.POWER_BOOST * mini(n, Defs.POWER_MAX)
+
+
+func count_from(b: Building) -> int:
+	var n := 0
+	for u in units:
+		if u is Tank and (u as Tank).source == b and u.team == b.team:
+			n += 1
+	return n
+
+
+func air_total(t: int) -> int:
+	var n := 0
+	for k: String in air[t]:
+		n += int(air[t][k])
+	return n
 
 
 func tech_rate(t: int) -> float:
@@ -658,16 +687,37 @@ func place_turret(t: int, kind: String, c: Vector2i) -> bool:
 	return true
 
 
-func call_strike(t: int, point: Vector3) -> bool:
-	if int(strike_charges[t]) <= 0:
+## Send one aircraft from a side's reserve at a ground point.
+func call_air(t: int, kind: String, point: Vector3) -> bool:
+	if int(air[t].get(kind, 0)) <= 0:
 		return false
-	strike_charges[t] = int(strike_charges[t]) - 1
-	var s := FighterStrike.new()
-	s.game = self
-	s.team = t
-	s.point = Vector3(point.x, 0.0, point.z)
-	world.add_child(s)
+	air[t][kind] = int(air[t][kind]) - 1
+	point = Vector3(point.x, 0.0, point.z)
+	match kind:
+		"fighter":
+			var s := FighterStrike.new()
+			s.game = self
+			s.team = t
+			s.point = point
+			world.add_child(s)
+		"bomber":
+			var b := BomberRun.new()
+			b.game = self
+			b.team = t
+			b.point = point
+			world.add_child(b)
+		"gunship":
+			var g := Gunship.new()
+			g.setup_gunship(self, t, point)
+			world.add_child(g)
+			var side := -1.0 if t == Team.PLAYER else 1.0
+			g.global_position = point + Vector3(side * 45.0, 4.5, randf_range(-6.0, 6.0))
+			units.append(g)
 	return true
+
+
+func call_strike(t: int, point: Vector3) -> bool:
+	return call_air(t, "fighter", point)
 
 
 # --- Player input ----------------------------------------------------------
@@ -675,27 +725,33 @@ func call_strike(t: int, point: Vector3) -> bool:
 func begin_build(kind: String) -> void:
 	if game_over:
 		return
-	strike_mode = false
+	air_mode = ""
 	build_mode = kind
 	_refresh_markers()
 	hud.set_hint("Place a %s next to any of your buildings or turrets. Shift-click to place several. Right-click cancels." % String(Defs.TURRETS[kind].name))
 
 
 func begin_strike() -> void:
+	begin_air("fighter")
+
+
+func begin_air(kind: String) -> void:
 	if game_over:
 		return
-	if int(strike_charges[Team.PLAYER]) <= 0:
-		hud.toast("No fighter strikes ready. Hold a radar to earn them.", Color(1, 0.6, 0.4))
+	var d: Dictionary = Defs.AIRCRAFT[kind]
+	if int(air[Team.PLAYER][kind]) <= 0:
+		var where := "a radar" if kind == "fighter" else "a %s airfield" % String(d.name).to_lower()
+		hud.toast("No %s ready. Hold %s to build them." % [String(d.name).to_lower(), where], Color(1, 0.6, 0.4))
 		return
 	build_mode = ""
 	_clear_markers()
-	strike_mode = true
-	hud.set_hint("Click the ground to call a fighter strike. Right-click cancels.")
+	air_mode = kind
+	hud.set_hint("Click the ground to send the %s. Right-click cancels." % String(d.name).to_lower())
 
 
 func cancel_modes() -> void:
 	build_mode = ""
-	strike_mode = false
+	air_mode = ""
 	_clear_markers()
 	if hud:
 		hud.set_hint("")
@@ -735,7 +791,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_3:
 				begin_build("cannon")
 			KEY_F, KEY_4:
-				begin_strike()
+				begin_air("fighter")
+			KEY_B:
+				begin_air("bomber")
+			KEY_G:
+				begin_air("gunship")
 			KEY_Q:
 				_select_all_tanks()
 			KEY_E:
@@ -753,7 +813,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.pressed:
 				if build_mode != "":
 					_try_place_at(mb.position)
-				elif strike_mode:
+				elif air_mode != "":
 					_try_strike_at(mb.position)
 				else:
 					_drag_start = mb.position
@@ -763,7 +823,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				drag_active = false
 				_finish_selection(mb.position, mb.shift_pressed)
 		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			if build_mode != "" or strike_mode:
+			if build_mode != "" or air_mode != "":
 				cancel_modes()
 			else:
 				_issue_order(mb.position)
@@ -810,7 +870,7 @@ func _try_place_at(mpos: Vector2) -> void:
 
 
 func _try_strike_at(mpos: Vector2) -> void:
-	if call_strike(Team.PLAYER, ground_point(mpos)):
+	if call_air(Team.PLAYER, air_mode, ground_point(mpos)):
 		cancel_modes()
 
 

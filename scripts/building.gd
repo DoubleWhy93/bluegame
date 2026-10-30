@@ -15,6 +15,8 @@ var tank_type := "battle"
 var tier := 1
 ## Factories: where new tanks drive to (world point), or null for the default spot outside the door.
 var rally: Variant = null
+## Airfields: the aircraft this airfield builds ("bomber" or "gunship"; set in the level).
+var plane := "bomber"
 ## Damage taken from each side since the last capture (team -> HP removed). Decides who captures it.
 var damage_by := {}
 
@@ -23,6 +25,8 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int, p_tank :
 	game = p_game
 	kind = p_kind
 	tank_type = p_tank
+	if p_kind == "lab":
+		tank_type = "elite"
 	cell = p_cell
 	team = p_team
 	var def: Dictionary = Defs.BUILDINGS[kind]
@@ -45,6 +49,8 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int, p_tank :
 func display_name() -> String:
 	if kind == "factory":
 		return "%s Factory" % String(Defs.TANKS[tank_type].name)
+	if kind == "airfield":
+		return "%s Airfield" % String(Defs.AIRCRAFT[plane].name)
 	return String(Defs.BUILDINGS[kind].name)
 
 
@@ -69,6 +75,13 @@ func closest_point(p: Vector3, inset := 0.0) -> Vector3:
 
 
 func production_interval() -> float:
+	match kind:
+		"lab":
+			return Defs.LAB_INTERVAL
+		"airfield":
+			return float(Defs.AIRCRAFT[plane].interval)
+		"radar":
+			return float(Defs.AIRCRAFT.fighter.interval)
 	return float(Defs.TANKS[tank_type].interval) * float(Defs.TIER.build_time[tier - 1])
 
 
@@ -103,26 +116,26 @@ func production_progress() -> float:
 	match kind:
 		"hq":
 			return timer / Defs.HQ_UFO_INTERVAL
-		"factory":
+		"factory", "lab", "airfield", "radar":
 			return timer / production_interval()
-		"radar":
-			return timer / Defs.RADAR_INTERVAL
 	return -1.0
 
 
 func _process(delta: float) -> void:
 	if team == Team.NEUTRAL:
 		return
+	# Power Plants speed up everything a side produces.
+	var boosted := delta * game.production_speed(team)
 	match kind:
 		"hq":
 			if game.count_ufos_from(self) < Defs.HQ_UFO_CAP:
-				timer += delta
+				timer += boosted
 			if timer >= Defs.HQ_UFO_INTERVAL:
 				timer = 0.0
 				game.spawn_ufo(self)
 		"factory":
 			# No army cap: every factory keeps producing on its own timer.
-			timer += delta
+			timer += boosted
 			if timer >= production_interval():
 				timer = 0.0
 				game.spawn_tank(self)
@@ -130,12 +143,21 @@ func _process(delta: float) -> void:
 			game.add_gold(team, Defs.MINE_INCOME * delta)
 		"tech":
 			game.tech[team] = float(game.tech[team]) + Defs.TECH_RATE * delta
-		"radar":
-			if int(game.strike_charges[team]) < Defs.RADAR_MAX_CHARGES:
-				timer += delta
-			if timer >= Defs.RADAR_INTERVAL:
+		"lab":
+			if game.count_from(self) < Defs.LAB_CAP:
+				timer += boosted
+			if timer >= production_interval():
 				timer = 0.0
-				game.strike_charges[team] = int(game.strike_charges[team]) + 1
+				game.spawn_tank(self)
+		"radar", "airfield":
+			var k := "fighter" if kind == "radar" else plane
+			if int(game.air[team][k]) < int(Defs.AIRCRAFT[k].max):
+				timer += boosted
+			if timer >= production_interval():
+				timer = 0.0
+				game.air[team][k] = int(game.air[team][k]) + 1
+				if team == Team.PLAYER:
+					game.hud.toast("%s ready  [%s]" % [String(Defs.AIRCRAFT[k].name), String(Defs.AIRCRAFT[k].key)], Team.color(team))
 
 
 func take_damage(amount: float, attacker_team: int, from_air := false) -> void:

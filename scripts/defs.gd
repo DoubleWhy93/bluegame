@@ -12,14 +12,36 @@ const BUILDINGS := {
 	"mine": {"name": "Gold Mine", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
 	"radar": {"name": "Radar", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
 	"tech": {"name": "Tech Center", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
+	"lab": {"name": "Super Lab", "size": Vector2i(3, 3), "hp": 2400.0, "height": 3.2},
+	"power": {"name": "Power Plant", "size": Vector2i(2, 2), "hp": 1400.0, "height": 3.0},
+	"airfield": {"name": "Airfield", "size": Vector2i(3, 3), "hp": 1800.0, "height": 2.4},
 }
 
+## Each Power Plant you own speeds up all your production (factories, labs, airfields, radar, UFOs)
+## by this much, up to POWER_MAX plants.
+const POWER_BOOST := 0.25
+const POWER_MAX := 3
+## Super Labs slowly build elite units, a cut above fully upgraded tanks; each lab keeps at most
+## LAB_CAP of its elites alive at once.
+const LAB_CAP := 2
+
+## One-use aircraft. Radar builds fighters; each airfield builds bombers or gunships (set in the level).
+## `interval` is the build time, `max` how many of that kind a side can hold in reserve.
+const AIRCRAFT := {
+	"fighter": {"name": "Fighter Strike", "key": "F", "interval": 35.0 / PACE, "max": 3},
+	"bomber": {"name": "Bomber", "key": "B", "interval": 45.0 / PACE, "max": 2,
+		"bombs": 7, "spacing": 1.7, "radius": 2.0, "damage": 110.0},
+	"gunship": {"name": "Gunship", "key": "G", "interval": 50.0 / PACE, "max": 2,
+		"hp": 420.0, "speed": 7.0 * PACE, "loiter": 12.0, "range": 5.5, "damage": 22.0, "cooldown": 0.35 / PACE},
+}
+const AIRCRAFT_ORDER := ["fighter", "bomber", "gunship"]
+
 const HQ_UFO_INTERVAL := 22.0 / PACE
+const LAB_INTERVAL := 70.0 / PACE
 ## Each HQ owns one UFO. A new one is only built after it dies.
 const HQ_UFO_CAP := 1
 const MINE_INCOME := 6.0 * PACE
-const RADAR_INTERVAL := 35.0 / PACE
-const RADAR_MAX_CHARGES := 3
+
 ## Tech points per second from each Tech Center. Tech points upgrade factories.
 const TECH_RATE := 1.0 * PACE
 ## Tech points to raise a factory from tier N to N + 1 (index N - 1). Capturing a factory resets it to tier 1.
@@ -68,6 +90,12 @@ const TANKS := {
 	},
 }
 const TANK_ORDER := ["battle", "flame", "siege", "flak"]
+## Built by Super Labs only: a walking heavy weapons platform with twin cannons and anti-air missiles.
+const ELITE := {
+	"name": "Juggernaut", "weapon": "shell", "interval": LAB_INTERVAL,
+	"hp": 760.0, "speed": 2.5 * PACE, "range": 13.0, "damage": 92.0, "cooldown": 3.0 / PACE, "pen": 230.0,
+	"armor_front": 260.0, "armor_side": 170.0, "armor_rear": 100.0, "turret_speed": 60.0 * PACE,
+}
 ## What each upgrade unlocks, on top of the per-tier stat boosts (TIER). Implemented in tank.gd.
 const ABILITIES := {
 	"battle": {
@@ -110,7 +138,8 @@ const UFO := {"hp": 260.0, "speed": 5.5 * PACE, "range": 3.5, "damage": 32.0, "c
 const STRIKE := {"radius": 3.5, "damage": 140.0, "delay": 1.4}
 
 ## How much a UFO wants to hit each building type (higher = more attractive).
-const UFO_VALUE := {"hq": 12.0, "mine": 24.0, "factory": 20.0, "radar": 16.0, "tech": 18.0}
+const UFO_VALUE := {"hq": 12.0, "mine": 24.0, "factory": 20.0, "radar": 16.0, "tech": 18.0, "lab": 22.0,
+	"power": 20.0, "airfield": 18.0}
 
 
 ## Stats for a tank type at a tier (1-3), with the tier multipliers applied.
@@ -120,6 +149,8 @@ static func has_ability(tier: int, at_tier: int) -> bool:
 
 
 static func tank_stats(kind: String, tier: int) -> Dictionary:
+	if kind == "elite":
+		return ELITE.duplicate()
 	var d: Dictionary = TANKS[kind].duplicate()
 	var i := clampi(tier, 1, MAX_TIER) - 1
 	d.hp = float(d.hp) * float(TIER.hp[i])

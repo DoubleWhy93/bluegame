@@ -11,6 +11,8 @@ extends Unit
 const RECOIL := {"shell": 0.14, "artillery": 0.32, "flak": 0.05, "flame": 0.0}
 
 var kind := "battle"
+## The factory or lab that built this tank.
+var source: Building
 var tier := 1
 var weapon := "shell"
 var pen := 100.0
@@ -84,6 +86,11 @@ func display_name() -> String:
 
 ## Lower = preferred, INF = can't attack. Each type has its favourite targets.
 func target_priority(e: Entity) -> float:
+	if kind == "elite":
+		# Elites shoot everything; aircraft get its missiles.
+		if e.is_air:
+			return 0.5
+		return 0.0 if e is Unit else (1.0 if e is Turret else 8.0)
 	match weapon:
 		"flak":
 			if e.is_air:
@@ -232,11 +239,15 @@ func _ready_to_fire(target: Entity) -> bool:
 	if weapon == "artillery" and (_move_order or _still < deploy_time):
 		return false
 	var t := target.aim_point() - global_position
-	var tolerance := 15.0 if weapon == "flame" or weapon == "flak" else 4.0
+	var tolerance := 15.0 if weapon == "flame" or weapon == "flak" or target.is_air else 4.0
 	return absf(angle_difference(turret_yaw, atan2(-t.x, -t.z))) < deg_to_rad(tolerance)
 
 
 func _fire(target: Entity) -> void:
+	if kind == "elite" and target.is_air:
+		Shell.missile(game, team, muzzle_position(), target, damage * 1.4)
+		(view as TankView).on_fired(0.05)
+		return
 	match weapon:
 		"flame":
 			_fire_flame()
@@ -335,7 +346,7 @@ func _fire_shell(target: Entity) -> void:
 	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
 	Fx.muzzle_flash(game.world, muzzle, 1.1)
 	Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
-	if tier >= 3:
+	if tier >= 3 or kind == "elite":
 		# Twin cannon: the second barrel fires a moment later.
 		get_tree().create_timer(0.3).timeout.connect(func() -> void:
 			if not is_instance_valid(self) or not is_alive() or not is_instance_valid(target) or not target.is_alive():

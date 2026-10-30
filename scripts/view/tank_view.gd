@@ -26,6 +26,8 @@ static func sheet_name(team: int, kind: String, tier: int) -> String:
 	# A sheet counts once it has been rendered (its json has a frame grid and the hull image exists).
 	if Sheet.meta(n).has("frames") and ResourceLoader.exists(Sheet.DIR + n + "_hull.png"):
 		return n
+	if kind == "elite":
+		return sheet_name(team, "battle", 3)
 	return String(FALLBACK.get(team, "scrapper"))
 
 
