@@ -7,6 +7,7 @@ extends Node
 ##   --shot=PATH          save a screenshot to PATH and quit
 ##   --shot-at=SECONDS    game time to take the screenshot at (default 3)
 ##   --quit-at=SECONDS    quit autoplay after this much game time (default 900)
+##   --tier=N             every factory starts at tier N (for testing upgraded tanks)
 ##   --select-factory     start with the player's first factory selected (for screenshots of its panel)
 ##   --zoom=N, --look=X,Z camera zoom (1 = sprites drawn as rendered) and world point to look at
 
@@ -52,6 +53,7 @@ var _quit_at := 900.0
 var _zoom := -1.0
 var _look: Variant = null
 var _select_factory := false
+var _start_tier := 1
 
 
 func _ready() -> void:
@@ -66,6 +68,9 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(self, LEVEL_ART)
 	_spawn_buildings()
+	for b in buildings:
+		if b.kind == "factory":
+			b.tier = _start_tier
 	gold[Team.PLAYER] = float(level.start_gold.player)
 	gold[Team.ENEMY] = float(level.start_gold.enemy)
 
@@ -107,6 +112,8 @@ func _parse_args() -> void:
 			_quit_at = arg.trim_prefix("--quit-at=").to_float()
 		elif arg.begins_with("--zoom="):
 			_zoom = arg.trim_prefix("--zoom=").to_float()
+		elif arg.begins_with("--tier="):
+			_start_tier = clampi(arg.trim_prefix("--tier=").to_int(), 1, Defs.MAX_TIER)
 		elif arg == "--select-factory":
 			_select_factory = true
 		elif arg.begins_with("--look="):

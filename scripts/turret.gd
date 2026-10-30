@@ -1,6 +1,7 @@
 class_name Turret
 extends Entity
 ## A defensive structure bought with gold and placed on a building's build point.
+## Ground guns shoot enemy units first, then enemy turrets, then enemy buildings in range; AA shoots air only.
 
 var kind := ""
 var cell := Vector2i.ZERO
@@ -12,7 +13,7 @@ var hits_air := false
 var hits_ground := true
 var pen := 0.0
 var cooldown := 0.0
-var target: Unit = null
+var target: Entity = null
 ## Head heading (radians, 0 = north, counter-clockwise), drawn by TurretView.
 var yaw := 0.0
 var _next_muzzle := 0
@@ -49,9 +50,14 @@ func _process(delta: float) -> void:
 	_retarget -= delta
 	if not _valid(target):
 		target = null
-	if target == null and _retarget <= 0.0:
-		_retarget = 0.2
-		target = game.find_hostile_unit(team, global_position, attack_range, hits_air, hits_ground)
+	# Re-scan while shooting at a structure, so a unit that comes into range takes priority.
+	if (target == null or not target is Unit) and _retarget <= 0.0:
+		_retarget = 0.4
+		var unit := game.find_hostile_unit(team, global_position, attack_range, hits_air, hits_ground)
+		if unit != null:
+			target = unit
+		elif target == null and hits_ground:
+			target = _find_structure()
 	if target == null:
 		return
 	var to := target.aim_point() - global_position
@@ -60,6 +66,23 @@ func _process(delta: float) -> void:
 	if cooldown <= 0.0 and absf(angle_difference(yaw, want)) < 0.35:
 		cooldown = fire_interval
 		_fire()
+
+
+## Nearest enemy turret in range, else the nearest enemy (not neutral) building.
+func _find_structure() -> Entity:
+	var best: Entity = null
+	var best_d := INF
+	for list: Array in [game.turrets, game.buildings]:
+		for e: Entity in list:
+			if e.team == team or e.team == Team.NEUTRAL or not e.is_alive():
+				continue
+			var d := e.flat_distance_to(global_position)
+			if d <= attack_range and d < best_d:
+				best_d = d
+				best = e
+		if best != null:
+			return best
+	return null
 
 
 func _valid(u: Variant) -> bool:
@@ -81,8 +104,9 @@ func _fire() -> void:
 			return
 		"aa":
 			Fx.muzzle_flash(game.world, muzzle, 0.7)
-			Fx.tracer(game.world, muzzle, hit, Color(2.0, 1.3, 0.6), 0.05)
-			Fx.explosion(game.world, hit, 0.6)
+			var scatter := Vector3(randf_range(-0.6, 0.6), randf_range(-0.3, 0.5), randf_range(-0.6, 0.6))
+			Fx.tracer(game.world, muzzle, hit + scatter, Color(3.0, 2.2, 1.0), 0.07, 0.1)
+			Fx.flak_burst(game.world, hit + scatter)
 		"cannon":
 			Fx.muzzle_flash(game.world, muzzle, 1.5)
 			Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
@@ -95,6 +119,6 @@ func _fire() -> void:
 func _shoot_shell(muzzle: Vector3) -> void:
 	var acc: Dictionary = Defs.ACCURACY
 	var chance := lerpf(float(acc.near), float(acc.far), clampf(target.flat_distance_to(global_position) / attack_range, 0.0, 1.0))
-	if target.is_moving():
+	if target is Unit and (target as Unit).is_moving():
 		chance *= float(acc.moving_target)
 	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)

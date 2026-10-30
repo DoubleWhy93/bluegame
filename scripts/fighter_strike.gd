@@ -26,7 +26,7 @@ func _ready() -> void:
 	# Jets come in from their own side of the map, flying along the world x axis.
 	var side := -1.0 if team == Team.PLAYER else 1.0
 	_jet = Sheet.sprite("fighter", Sheet.team_variant(team))
-	_jet.frame = Iso.frame_of(Iso.heading_of(Vector2(-side, 0.0)))
+	_jet.frame = Iso.frame_of(Iso.heading_of(Vector2(-side, 0.0)), _jet.hframes * _jet.vframes)
 	view.air.add_child(_jet)
 	_shadow = Node2D.new()
 	_shadow.draw.connect(func() -> void: Fx.draw_ellipse(_shadow, Vector2.ZERO, 1.0, Color(0, 0, 0, 0.3)))

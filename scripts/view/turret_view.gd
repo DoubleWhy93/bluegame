@@ -34,7 +34,7 @@ func _process(delta: float) -> void:
 
 
 func _update() -> void:
-	_head.frame = Iso.frame_of(turret.yaw)
+	_head.frame = Iso.frame_of(turret.yaw, _head.hframes * _head.vframes)
 	_head.position = Iso.to_screen(-Iso.forward(turret.yaw) * _recoil * 0.08)
 
 

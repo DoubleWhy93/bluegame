@@ -23,6 +23,8 @@ var armor_front := 110.0
 var armor_side := 60.0
 var armor_rear := 40.0
 var turret_speed := deg_to_rad(70.0)
+## How fast the hull turns (radians/second): a steady rate, so the sprite steps through its directions.
+var hull_turn := deg_to_rad(100.0)
 ## Headings (radians, 0 = north, counter-clockwise), drawn by TankView.
 var hull_yaw := 0.0
 var turret_yaw := 0.0
@@ -57,6 +59,7 @@ func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
 	armor_side = d.armor_side
 	armor_rear = d.armor_rear
 	turret_speed = deg_to_rad(float(d.turret_speed))
+	hull_turn = deg_to_rad(110.0 - 15.0 * tier) * Defs.PACE * 1.6
 	radius = 0.6 + 0.08 * tier
 	bar_height = 1.7 + 0.15 * tier
 	explosion_size = 1.4 + 0.2 * tier
@@ -182,7 +185,10 @@ func _update_movement(delta: float) -> void:
 		if to.length() < 0.35:
 			waypoint_index += 1
 		else:
-			vel = to.normalized() * move_speed
+			# Slow down while the hull still faces away from the way it's going, so tanks turn
+			# on the spot instead of sliding sideways.
+			var facing := cos(angle_difference(hull_yaw, atan2(-to.x, -to.z)))
+			vel = to.normalized() * move_speed * clampf(facing, 0.15, 1.0)
 	var push := game.separation(self) * 6.0
 	var next := global_position + (vel + push) * delta
 	next.y = 0.0
@@ -192,8 +198,11 @@ func _update_movement(delta: float) -> void:
 	else:
 		global_position += vel * delta
 
-	if vel.length() > 0.1:
-		hull_yaw = lerp_angle(hull_yaw, atan2(-vel.x, -vel.z), minf(1.0, delta * 5.0))
+	if is_moving() and not holding and waypoint_index < waypoints.size():
+		var want := waypoints[waypoint_index] - global_position
+		hull_yaw = rotate_toward(hull_yaw, atan2(-want.x, -want.z), hull_turn * delta)
+	elif vel.length() > 0.1:
+		hull_yaw = rotate_toward(hull_yaw, atan2(-vel.x, -vel.z), hull_turn * delta)
 	# The turret traverses at a fixed rate; it can only fire once it's on target.
 	var aim_yaw := hull_yaw
 	if is_instance_valid(current_target) and current_target.is_alive():
@@ -258,9 +267,16 @@ func _fire_artillery(target: Entity) -> void:
 func _fire_flak(target: Entity) -> void:
 	var muzzle := muzzle_position()
 	var hit := target.aim_point()
-	Fx.muzzle_flash(game.world, muzzle, 0.6)
-	Fx.tracer(game.world, muzzle, hit, Color(2.2, 1.6, 0.8), 0.05)
-	Fx.explosion(game.world, hit, 0.45)
+	var side := Vector3(-cos(turret_yaw), 0.0, sin(turret_yaw)) * 0.12
+	Fx.muzzle_flash(game.world, muzzle, 0.7)
+	# Twin tracer streams; bursts scatter around the target.
+	for s: Vector3 in [side, -side]:
+		var scatter := Vector3(randf_range(-0.7, 0.7), randf_range(-0.4, 0.6), randf_range(-0.7, 0.7))
+		Fx.tracer(game.world, muzzle + s, hit + scatter, Color(3.0, 2.2, 1.0), 0.07, 0.1)
+		if target.is_air:
+			Fx.flak_burst(game.world, hit + scatter)
+		else:
+			Fx.explosion(game.world, hit + scatter * 0.4, 0.35)
 	target.take_damage(damage * (1.0 if target.is_air else ground_factor), team, false)
 
 

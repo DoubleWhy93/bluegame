@@ -111,13 +111,31 @@ func _run_duel(origin: Vector3) -> void:
 	e.face(Vector3(-1, 0, 0))
 	e.process_mode = Node.PROCESS_MODE_DISABLED
 	_game.units.append(e)
-	t.attack(tr)
+	if kind == "flak":
+		# Anti-air check: an enemy UFO hovering over the target area.
+		var hq: Building = null
+		for b in _game.buildings:
+			if b.kind == "hq" and b.team == Team.ENEMY:
+				hq = b
+		var u := Ufo.new()
+		u.setup(_game, Team.ENEMY, hq)
+		_game.world.add_child(u)
+		u.global_position = origin + Vector3(8, 5, 1)
+		u.process_mode = Node.PROCESS_MODE_DISABLED
+		_game.units.append(u)
+		print("[duel] ufo hp before ", u.hp)
+		root.set_meta("duel_ufo", u)
+	else:
+		t.attack(tr)
 	_game.view.look_at_world(origin + Vector3(7, 0, 2))
 	_game.view.camera.locked = true
 	_game.view.camera.zoom = Vector2.ONE * IsoCamera.NATIVE
 	for n in 24:
 		await create_timer(0.25).timeout
 		await _shot("%s_%02d" % [kind, n])
+	if root.has_meta("duel_ufo"):
+		var u: Variant = root.get_meta("duel_ufo")
+		print("[duel] ufo hp after ", u.hp if is_instance_valid(u) else 0.0)
 
 
 func _lineup_tanks(origin: Vector3, team: int) -> void:

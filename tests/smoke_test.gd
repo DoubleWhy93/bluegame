@@ -74,6 +74,18 @@ func _run() -> void:
 	_check(not is_instance_valid(tank) or tank.hp < tank.max_hp, "player UFO damages an enemy tank it was ordered to attack")
 	_check(ufo.is_idle() or ufo.order_target == tank, "UFO doesn't wander off to another target")
 
+	# Ground turrets shoot enemy structures when no units are in range.
+	var enemy_tr := Turret.new()
+	enemy_tr.setup(game, "gun", c3 + Vector2i(3, 0), Team.ENEMY)
+	game.world.add_child(enemy_tr)
+	game.turrets.append(enemy_tr)
+	enemy_tr.process_mode = Node.PROCESS_MODE_DISABLED
+	await create_timer(4.0).timeout
+	_check(not is_instance_valid(enemy_tr) or enemy_tr.hp < enemy_tr.max_hp, "gun turrets attack enemy turrets in range")
+	if is_instance_valid(enemy_tr):
+		game.turrets.erase(enemy_tr)
+		enemy_tr.queue_free()
+
 	# A siege tank ordered to move drives there even with an enemy in range.
 	var siege := Tank.new()
 	siege.setup(game, Team.PLAYER, "siege", 1)

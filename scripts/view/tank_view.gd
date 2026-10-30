@@ -17,6 +17,8 @@ var _smoke: CPUParticles2D
 var _recoil := 0.0
 var _recoil_m := 0.12
 var _ring_r := 1.05
+## Directions in the sheet (32 or 64).
+var _dirs := 32
 
 
 static func sheet_name(team: int, kind: String, tier: int) -> String:
@@ -34,6 +36,7 @@ static func data(team: int, kind: String, tier: int) -> Dictionary:
 func setup(p_tank: Tank) -> void:
 	tank = p_tank
 	_name = sheet_name(tank.team, tank.kind, tank.tier)
+	_dirs = int(Sheet.meta(_name).get("frames", 32))
 	_hull = Sheet.sprite(_name, "", "frame", "anchor", _name + "_hull")
 	add_child(_hull)
 	_turret = Sheet.sprite(_name, "", "frame", "anchor", _name + "_turret")
@@ -64,8 +67,8 @@ func _process(delta: float) -> void:
 func _update() -> void:
 	var ground := Vector2(tank.position.x, tank.position.z)
 	position = Iso.to_screen(ground)
-	_hull.frame = Iso.frame_of(tank.hull_yaw)
-	_turret.frame = Iso.frame_of(tank.turret_yaw)
+	_hull.frame = Iso.frame_of(tank.hull_yaw, _dirs)
+	_turret.frame = Iso.frame_of(tank.turret_yaw, _dirs)
 	var piv: Array = Sheet.meta(_name).get("pivot", [0, 0, 0])
 	var pivot := Iso.forward(tank.hull_yaw) * float(piv[1]) - Iso.forward(tank.turret_yaw) * _recoil * _recoil_m
 	_turret.position = Iso.to_screen(pivot)

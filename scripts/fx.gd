@@ -167,6 +167,21 @@ static func end_round(r: Node2D) -> void:
 	tw.tween_callback(r.queue_free)
 
 
+## Anti-air burst: a sharp flash and a black puff of flak smoke that hangs in the air.
+static func flak_burst(_parent: Node, pos: Vector3) -> void:
+	var at := WorldView.to_screen(pos)
+	_flash(at, Color(1.0, 0.7, 0.35), 1.4, 2.0, 0.12)
+	var flash := _burst(at, 8, 0.12, Color(4, 3, 1.5), Color(1, 0.4, 0.1, 0), 90.0, 180.0)
+	flash.scale_amount_min = 0.15
+	flash.scale_amount_max = 0.3
+	var puff := _burst(at, 6, 1.6, Color(0.06, 0.06, 0.06, 0.85), Color(0.2, 0.2, 0.2, 0.0), 30.0, 180.0)
+	puff.gravity = Vector2(4, -6)
+	puff.scale_amount_min = 0.35
+	puff.scale_amount_max = 0.55
+	puff.scale_amount_curve = _grow_curve(0.5, 1.6)
+	puff.z_index = 25
+
+
 ## A streak that follows a projectile; update with set_streak().
 static func streak(color := Color(2.2, 1.6, 0.7)) -> Line2D:
 	var line := Line2D.new()

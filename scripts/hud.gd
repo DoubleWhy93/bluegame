@@ -95,31 +95,51 @@ func _ready() -> void:
 	_factory_panel = _panel()
 	_factory_panel.visible = false
 	factory_row.add_child(_factory_panel)
-	var fbox := VBoxContainer.new()
-	fbox.add_theme_constant_override("separation", 6)
-	_factory_panel.add_child(fbox)
-	_factory_title = _label("", 17, ACCENT)
-	fbox.add_child(_factory_title)
-	_factory_info = _label("", 13, Color(0.75, 0.8, 0.85))
-	fbox.add_child(_factory_info)
-	var types := HBoxContainer.new()
-	types.add_theme_constant_override("separation", 8)
-	fbox.add_child(types)
-	# This tier's tank, and (dimmed) the next tier's, so the upgrade's payoff is visible.
-	for slot in ["now", "next"]:
-		var icon := SheetIcon.make(54)
-		var tb := _icon_button(icon, "")
-		tb.disabled = true
-		tb.add_theme_color_override("font_disabled_color", Color(0.9, 0.9, 0.88))
-		types.add_child(tb)
-		_type_buttons[slot] = tb
-		_type_icons[slot] = icon
-	_upgrade_button = _icon_button(null, "")
-	_upgrade_label = _upgrade_button.get_meta("label")
+	# Compact row: the tank this factory builds (with its tier), its name and timer, and a small
+	# upgrade button on the right.
+	var frow := HBoxContainer.new()
+	frow.add_theme_constant_override("separation", 10)
+	_factory_panel.add_child(frow)
+	var icon_box := PanelContainer.new()
+	var isb := StyleBoxFlat.new()
+	isb.bg_color = Color(0.13, 0.12, 0.1)
+	isb.set_corner_radius_all(4)
+	isb.set_content_margin_all(2)
+	icon_box.add_theme_stylebox_override("panel", isb)
+	frow.add_child(icon_box)
+	var fac_icon := SheetIcon.make(44)
+	icon_box.add_child(fac_icon)
+	_type_icons["now"] = fac_icon
+	var tier_badge := _label("", 11, Color(1, 0.85, 0.5))
+	tier_badge.add_theme_constant_override("outline_size", 4)
+	tier_badge.add_theme_color_override("font_outline_color", Color.BLACK)
+	tier_badge.size_flags_vertical = Control.SIZE_SHRINK_END
+	tier_badge.size_flags_horizontal = Control.SIZE_SHRINK_END
+	icon_box.add_child(tier_badge)
+	_type_buttons["badge"] = tier_badge
+	var ftext := VBoxContainer.new()
+	ftext.alignment = BoxContainer.ALIGNMENT_CENTER
+	ftext.add_theme_constant_override("separation", 0)
+	frow.add_child(ftext)
+	_factory_title = _label("", 15, ACCENT)
+	ftext.add_child(_factory_title)
+	_factory_info = _label("", 12, Color(0.75, 0.78, 0.8))
+	ftext.add_child(_factory_info)
+	var up := VBoxContainer.new()
+	up.alignment = BoxContainer.ALIGNMENT_CENTER
+	up.add_theme_constant_override("separation", 0)
+	frow.add_child(up)
+	_upgrade_button = _button("▲")
+	_upgrade_button.custom_minimum_size = Vector2(34, 30)
+	_upgrade_button.add_theme_font_size_override("font_size", 14)
+	_upgrade_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_upgrade_button.pressed.connect(func() -> void:
 		if game.selected_building != null and not game.upgrade_factory(Team.PLAYER, game.selected_building):
 			toast("Not enough tech points.", Color(1, 0.6, 0.4)))
-	types.add_child(_upgrade_button)
+	up.add_child(_upgrade_button)
+	_upgrade_label = _label("", 10, Color(0.55, 0.9, 1.0))
+	_upgrade_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	up.add_child(_upgrade_label)
 
 	var hint_row := CenterContainer.new()
 	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -220,28 +240,25 @@ func _update_factory_panel() -> void:
 		_shown_factory = null
 		return
 	if f != _shown_factory or f.tier != _shown_tier:
-		# Icons show the tanks this factory would build at its current tier.
 		_shown_factory = f
 		_shown_tier = f.tier
-		for slot: String in _type_icons:
-			var t := f.tier if slot == "now" else mini(f.tier + 1, Defs.MAX_TIER)
-			var icon: SheetIcon = _type_icons[slot]
-			var sheet := TankView.sheet_name(Team.PLAYER, f.tank_type, t)
-			icon.clear()
-			icon.add_layer(sheet, sheet + "_hull", "", ICON_FRAME)
-			icon.add_layer(sheet, sheet + "_turret", "", ICON_FRAME)
-			var label: Label = (_type_buttons[slot] as Button).get_meta("label")
-			label.text = "T%d (now)" % t if slot == "now" else "T%d (next)" % t
-		(_type_buttons["next"] as Button).visible = f.tier < Defs.MAX_TIER
-	_factory_title.text = "%s  -  Tier %d" % [f.display_name(), f.tier]
+		var icon: SheetIcon = _type_icons["now"]
+		var sheet := TankView.sheet_name(Team.PLAYER, f.tank_type, f.tier)
+		icon.clear()
+		icon.add_layer(sheet, sheet + "_hull", "", ICON_FRAME)
+		icon.add_layer(sheet, sheet + "_turret", "", ICON_FRAME)
+		(_type_buttons["badge"] as Label).text = "T%d" % f.tier
+	_factory_title.text = f.display_name()
 	var cost := f.upgrade_cost()
-	_factory_info.text = "Next tank in %ds.   Right-click the ground to set the rally point." % int(ceilf(f.production_interval() - f.timer))
+	_factory_info.text = "Next tank in %ds  ·  right-click ground: rally point" % int(ceilf(f.production_interval() - f.timer))
 	if cost < 0:
-		_upgrade_label.text = "Max tier"
+		_upgrade_label.text = "max"
 		_upgrade_button.disabled = true
+		_upgrade_button.tooltip_text = "Top tier"
 	else:
-		_upgrade_label.text = "Upgrade to T%d\n%d tech   [U]" % [f.tier + 1, cost]
+		_upgrade_label.text = "%d tech" % cost
 		_upgrade_button.disabled = float(game.tech[Team.PLAYER]) < cost
+		_upgrade_button.tooltip_text = "Upgrade to tier %d for %d tech  [U]" % [f.tier + 1, cost]
 
 
 func toast(text: String, color := Color.WHITE) -> void:
