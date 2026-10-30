@@ -4,6 +4,8 @@ extends Node2D
 ## changes on capture, looping machinery animation while owned, smokestacks, lamps, and damage smoke/fire.
 
 var building: Building
+## Sprite sheet: the building kind, or factory_<tank type> for factories that have their own model.
+var _sheet := ""
 var _sprite: Sprite2D
 var _team := -99
 var _stacks: Array[CPUParticles2D] = []
@@ -20,9 +22,10 @@ var _sign_tier := -1
 
 func setup(p_building: Building) -> void:
 	building = p_building
-	_sprite = Sheet.sprite(building.kind, Sheet.team_variant(building.team))
+	_sheet = sheet_name(building)
+	_sprite = Sheet.sprite(_sheet, Sheet.team_variant(building.team))
 	add_child(_sprite)
-	var m := Sheet.meta(building.kind)
+	var m := Sheet.meta(_sheet)
 	for p: Array in m.get("smoke", []):
 		var s := Fx.stack_smoke()
 		s.position = _model_to_local(p)
@@ -39,6 +42,14 @@ func setup(p_building: Building) -> void:
 	_update_team()
 
 
+static func sheet_name(b: Building) -> String:
+	if b.kind == "factory":
+		var n := "factory_" + b.tank_type
+		if Sheet.meta(n).has("frame") and ResourceLoader.exists(Sheet.DIR + n + "_neutral.png"):
+			return n
+	return b.kind
+
+
 ## Model metres (x east, y north, z up) to this node's local pixels.
 func _model_to_local(p: Array) -> Vector2:
 	return Iso.to_screen(Vector2(float(p[0]), -float(p[1])), float(p[2]))
@@ -51,7 +62,7 @@ func _process(delta: float) -> void:
 		_update_team()
 	elif _sign != null and building.tier != _sign_tier:
 		_update_sign()
-	var m := Sheet.meta(building.kind)
+	var m := Sheet.meta(_sheet)
 	var frames := int(m.get("frames", 1))
 	if frames > 1 and building.team != Team.NEUTRAL:
 		_anim += delta * float(m.get("fps", 8.0))
@@ -104,7 +115,7 @@ func _update_team() -> void:
 	_team = building.team
 	if _sign != null:
 		_update_sign()
-	Sheet.set_variant(_sprite, building.kind, Sheet.team_variant(_team))
+	Sheet.set_variant(_sprite, _sheet, Sheet.team_variant(_team))
 	for s in _stacks:
 		s.emitting = _team != Team.NEUTRAL
 	for l in _lights:

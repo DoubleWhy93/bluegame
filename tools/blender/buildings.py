@@ -1,6 +1,6 @@
 """Capturable buildings, modelled and pre-rendered as isometric sprite sheets (Cycles, render_setup.py camera).
 
-Run:  blender -b --python tools/blender/buildings.py -- <out_dir> [hq factory mine radar tech]
+Run:  blender -b --python tools/blender/buildings.py -- <out_dir> [names ...]   (default: all, see BUILDERS)
 
 For every building <name> writes into <out_dir>:
   <name>_neutral.png / _player.png / _enemy.png  colour sheets (TeamMark material recoloured), frames packed
@@ -19,6 +19,10 @@ facing east, two smokestacks), mine (headframe with a turning sheave wheel, ore 
 pile; 8 looping frames), radar (control hut and a dish mast; dish turns a full circle in 16 frames) and tech
 (research lab with glowing instrument racks, coolant tanks and a sensor spire whose crown spins while a panel
 of status lamps blinks; 8 looping frames).
+Per-type tank factories (factory_battle / _flame / _siege / _flak) share the factory's hall and east tank door
+but each has its own silhouette: crane jib with a hanging turret, fuel refinery with a burning flare stack
+(flickers, 8 frames), goliath crane with a slung howitzer barrel and an ammo bunker, and an air-defence plant
+with a roof AA gun, radome and a turning search radar (8 frames).
 """
 import json
 import math
@@ -37,7 +41,7 @@ import common as c  # noqa: E402
 import render_setup  # noqa: E402
 
 PPM = 64.0
-MARGIN_PX = 12
+MARGIN_PX = int(os.environ.get("BUILDINGS_MARGIN", "12"))
 PER_ROW = 8
 # Set BUILDINGS_QUICK=1 for a fast look-dev pass: neutral and player teams, first frame only, few samples.
 QUICK = os.environ.get("BUILDINGS_QUICK") == "1"
@@ -177,6 +181,8 @@ def materials():
         "screen": plain("Screen", (0.02, 0.03, 0.02), rough=0.2, emit=(0.35, 1.0, 0.45), strength=1.2),
         "void": plain("Void", (0.004, 0.004, 0.004), rough=0.95),
         "lampoff": plain("LampOff", (0.03, 0.03, 0.028), rough=0.3),
+        "soot": plain("Soot", (0.014, 0.012, 0.011), rough=0.95),
+        "flame": plain("Flame", (1.0, 0.5, 0.1), rough=0.5, emit=(1.0, 0.42, 0.08), strength=14.0),
         "light": plain("Light", (1.0, 0.9, 0.7), rough=0.3, emit=(1.0, 0.86, 0.6), strength=6.0),
         "redlight": plain("RedLight", (1.0, 0.1, 0.05), rough=0.3, emit=(1.0, 0.12, 0.04), strength=8.0),
     }
@@ -1009,7 +1015,414 @@ def build_tech(M):
                 smoke=smoke, lights=lights)
 
 
-BUILDERS = {"hq": build_hq, "factory": build_factory, "mine": build_mine, "radar": build_radar, "tech": build_tech}
+# --- Per-type tank factories ---------------------------------------------------------------------------
+# All four share the factory DNA (concrete pad, corrugated hall on a plinth, hazard-jambed roll-up tank door
+# on the east side at y = 0 with a ramp) and add a silhouette that says what they build. The ground just
+# outside the south-east corner of the door (x > 2, y < -0.9) is kept clear for the game's sign panel.
+
+
+def sphere(name, r, loc, mat, segs=24):
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=segs // 2, radius=r)
+    ob = c._link(name, bm, mat, 0.0)
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    ob.location = Vector(loc)
+    return ob
+
+
+def hall(P, M, lights, x0, x1, y0, y1, wall_h=1.95, top=2.8, roof="saw", windows=True):
+    """Corrugated hall on a concrete plinth. roof: "saw" (teeth rising north, like the factory), "gable"
+    (ridge along x) or "flat" (concrete slab with a parapet)."""
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    P.append(c.box("Plinth", (x1 - x0 + 0.1, y1 - y0 + 0.1, 0.35), (cx, cy, 0.27), M["concrete"], bevel=0.02))
+    zw = 0.45 + (wall_h - 0.45) / 2
+    for s, y in (("S", y0), ("N", y1)):
+        P.append(c.box(f"Wall{s}", (x1 - x0, 0.08, wall_h - 0.45), (cx, y, zw), M["sheet"], bevel=0.0))
+    if roof == "flat":
+        for s, x in (("W", x0), ("E", x1)):
+            P.append(c.box(f"Wall{s}", (0.08, y1 - y0, wall_h - 0.45), (x, cy, zw), M["sheet_rust" if s == "W" else "sheet"],
+                           bevel=0.0))
+        P.append(c.box("RoofSlab", (x1 - x0 + 0.16, y1 - y0 + 0.16, 0.12), (cx, cy, wall_h + 0.06), M["concrete"],
+                       bevel=0.015))
+        for s in (-1, 1):
+            P.append(c.box(f"ParX{s}", (x1 - x0 + 0.16, 0.08, 0.14), (cx, cy + s * ((y1 - y0) / 2 + 0.04), wall_h + 0.19),
+                           M["concrete"], bevel=0.008))
+            P.append(c.box(f"ParY{s}", (0.08, y1 - y0 + 0.16, 0.14), (cx + s * ((x1 - x0) / 2 + 0.04), cy, wall_h + 0.19),
+                           M["concrete"], bevel=0.008))
+    else:
+        if roof == "saw":
+            teeth = 3
+            tw = (y1 - y0) / teeth
+            outline = [(y0, 0.45), (y1, 0.45), (y1, top)]
+            for k in range(teeth - 1, 0, -1):
+                outline += [(y0 + k * tw, wall_h), (y0 + k * tw, top)]
+            outline.append((y0, wall_h))
+            slope = math.atan2(top - wall_h, tw)
+            L = math.hypot(tw, top - wall_h)
+            for k in range(teeth):
+                ya = y0 + k * tw
+                P.append(c.box(f"RoofSlope{k}", (x1 - x0 + 0.2, L + 0.06, 0.05),
+                               (cx, ya + tw / 2, (wall_h + top) / 2 + 0.03), M["roof"], bevel=0.0,
+                               rot=(math.degrees(slope), 0, 0)))
+                P.append(c.box(f"Glazing{k}", (x1 - x0 - 0.1, 0.03, top - wall_h - 0.1),
+                               (cx, ya + tw - 0.03, (wall_h + top) / 2), M["glass"], bevel=0.0))
+                P.append(c.box(f"RidgeCap{k}", (x1 - x0 + 0.24, 0.1, 0.06), (cx, ya + tw - 0.02, top + 0.03),
+                               M["steel_high"], bevel=0.005))
+            P.append(c.box("RoofTeam", (0.5, L * 0.8, 0.012), (x1 - 0.55, y0 + 1.5 * tw, (wall_h + top) / 2 + 0.06),
+                           M["team"], bevel=0.0, rot=(math.degrees(slope), 0, 0)))
+        else:
+            hy = (y1 - y0) / 2
+            outline = [(y0, 0.45), (y1, 0.45), (y1, wall_h), (cy, top), (y0, wall_h)]
+            slope = math.atan2(top - wall_h, hy)
+            L = math.hypot(hy, top - wall_h)
+            for s in (-1, 1):
+                P.append(c.box(f"RoofSlope{s}", (x1 - x0 + 0.24, L + 0.1, 0.05),
+                               (cx, cy + s * hy / 2, (wall_h + top) / 2 + 0.03), M["roof"], bevel=0.0,
+                               rot=(-s * math.degrees(slope), 0, 0)))
+            P.append(c.box("RidgeCap", (x1 - x0 + 0.28, 0.14, 0.06), (cx, cy, top + 0.05), M["steel_high"], bevel=0.005))
+            P.append(c.box("RoofTeam", (0.6, L * 0.6, 0.012), (x1 - 0.6, cy - hy / 2, (wall_h + top) / 2 + 0.065),
+                           M["team"], bevel=0.0, rot=(math.degrees(slope), 0, 0)))
+        for s, x in (("W", x0), ("E", x1)):
+            P.append(c.profile_x(f"Gable{s}", outline, 0.08, M["sheet_rust"] if s == "W" else M["sheet"], x=x, bevel=0.0))
+    # Columns along the south wall, lit windows, team bands, a person door with a lamp.
+    n_col = max(2, int((x1 - x0) / 1.3) + 1)
+    for i in range(n_col):
+        x = x0 + i * (x1 - x0) / (n_col - 1)
+        P.append(c.box(f"ColS{i}", (0.1, 0.1, wall_h), (x, y0 - 0.04, wall_h / 2 + 0.1), M["steel"], bevel=0.005))
+    if windows:
+        n_win = int((x1 - x0 - 0.4) / 0.72)
+        for i in range(n_win):
+            P.append(c.box(f"WinS{i}", (0.42, 0.04, 0.22), (x0 + 0.5 + i * 0.72, y0 - 0.04, wall_h - 0.35), M["glass"],
+                           bevel=0.0))
+    P.append(c.box("TeamBandS", (x1 - x0, 0.02, 0.14), (cx, y0 - 0.05, wall_h - 0.65), M["team"], bevel=0.0))
+    P.append(c.box("TeamBandE", (0.02, y1 - y0, 0.14), (x1 + 0.05, cy, wall_h - 0.2), M["team"], bevel=0.0))
+    P.append(c.box("SideDoor", (0.42, 0.05, 0.8), (x0 + 0.5, y0 - 0.06, 0.85), M["steel"], bevel=0.008))
+    P += lamp("SideLamp", (x0 + 0.5, y0 - 0.12, 1.4), M, lights=lights)
+
+
+def tank_door(P, M, lights, x1):
+    """Roll-up tank door on the east wall at y = 0: dark bay, half-raised door, hazard jambs, lamps, ramp.
+    Only a north bollard, so the south-east corner stays clear for the sign panel."""
+    dw, dh = 1.7, 1.45
+    P.append(c.box("DoorBay", (0.1, dw, dh), (x1 + 0.02, 0, 0.1 + dh / 2), M["void"], bevel=0.0))
+    P.append(c.box("RollDoor", (0.05, dw, dh * 0.62), (x1 + 0.08, 0, 0.1 + dh - dh * 0.31), M["sheet_rust"], bevel=0.0))
+    P.append(c.box("RollDoorBar", (0.07, dw, 0.06), (x1 + 0.09, 0, 0.1 + dh - dh * 0.62), M["metal"], bevel=0.0))
+    P.append(c.box("DoorDrum", (0.2, dw + 0.2, 0.2), (x1 + 0.12, 0, 0.1 + dh + 0.12), M["steel"], bevel=0.02))
+    for s in (-1, 1):
+        P += [c.box(f"DoorJamb{s}{i}", (0.14, 0.16, dh / 7), (x1 + 0.12, s * (dw / 2 + 0.09), 0.1 + (i + 0.5) * dh / 7),
+                    M["team"] if i % 2 == 0 else M["dark"], bevel=0.0) for i in range(7)]
+    P.append(c.box("DoorHeader", (0.16, dw + 0.34, 0.12), (x1 + 0.12, 0, 0.1 + dh + 0.28), M["steel"], bevel=0.01))
+    P += lamp("DoorLampL", (x1 + 0.2, -0.6, 0.1 + dh + 0.42), M, facing=(1, 0, 0), lights=lights)
+    P += lamp("DoorLampR", (x1 + 0.2, 0.6, 0.1 + dh + 0.42), M, facing=(1, 0, 0), lights=lights)
+    P.append(c.profile_x("Ramp", [(-0.95, 0.1), (0.95, 0.1), (0.95, 0.16), (-0.95, 0.16)], 0.8, M["concrete"],
+                         x=x1 + 0.5, bevel=0.01))
+    for i in range(6):
+        P.append(c.box(f"RampGroove{i}", (0.02, 1.7, 0.01), (x1 + 0.2 + i * 0.12, 0, 0.165), M["dark"], bevel=0.0))
+    P.append(c.box("Bollard", (0.1, 0.1, 0.4), (x1 + 0.85, 1.05, 0.3), M["team"], bevel=0.02))
+    P.append(jersey("JerseyNE", (2.35, 2.5, 0.1), 0, M["concrete"]))
+
+
+def smokestack(P, M, smoke, name, x, y, z0, h, r=0.2):
+    P.append(c.cylinder(name, r, h - z0, (x, y, (z0 + h) / 2), M["sheet_rust"], segments=20, radius_top=r * 0.8))
+    P.append(c.cylinder(f"{name}Base", r * 1.5, 0.3, (x, y, z0 + 0.15), M["concrete"], segments=20))
+    P.append(c.cylinder(f"{name}Band", r * 0.97 + 0.01, 0.07, (x, y, z0 + (h - z0) * 0.45), M["team"], segments=20))
+    P.append(c.cylinder(f"{name}Lip", r * 0.98, 0.08, (x, y, h - 0.02), M["metal_high"], segments=20))
+    P.append(c.cylinder(f"{name}Hole", r * 0.7, 0.02, (x, y, h + 0.025), M["void"], segments=20))
+    P.append(c.box(f"{name}Ladder", (0.03, 0.12, h - z0 - 0.2), (x + r, y, z0 + 0.1 + (h - z0 - 0.2) / 2),
+                   M["metal_high"], bevel=0.0))
+    smoke.append([x, y, round(h + 0.04, 3)])
+
+
+def scorch(P, M, name, x, y, z, r, seed):
+    rnd = random.Random(seed)
+    for k in range(3):
+        P.append(c.cylinder(f"{name}{k}", r * rnd.uniform(0.5, 1.0), 0.004,
+                            (x + rnd.uniform(-r, r) * 0.5, y + rnd.uniform(-r, r) * 0.5, z + 0.002 * k), M["soot"],
+                            segments=14, bevel=0.0))
+
+
+def build_factory_battle(M):
+    """Battle tank works: the classic saw-tooth assembly hall with the boiler house and two smokestacks, plus a
+    travelling crane jib run out over the tank door with a turret hanging from its hook."""
+    lights, smoke = [], []
+    P = pad((2.9, 2.9), M)
+    x0, x1, y0, y1 = -2.0, 1.95, -1.85, 1.85
+    hall(P, M, lights, x0, x1, y0, y1, roof="saw")
+    tank_door(P, M, lights, x1)
+    # Boiler house and stacks on the west.
+    P.append(c.box("Boiler", (0.75, 2.1, 1.35), (-2.45, 0.6, 0.78), M["concrete"], bevel=0.03))
+    P.append(c.box("BoilerRoof", (0.85, 2.2, 0.06), (-2.45, 0.6, 1.48), M["roof"], bevel=0.0))
+    P.append(c.box("BoilerDoor", (0.05, 0.42, 0.8), (-2.08, -0.15, 0.5), M["rust"], bevel=0.008))
+    smokestack(P, M, smoke, "StackA", -2.55, 1.25, 1.4, 4.6)
+    smokestack(P, M, smoke, "StackB", -2.55, 0.25, 1.4, 4.15)
+    P.append(c.cylinder("PipeA", 0.07, 1.0, (-1.55, 1.3, 1.7), M["rust"], axis="X", segments=12))
+    # Crane jib: girder from the roof ridge out over the ramp, held by a north leg and a brace.
+    zg = 2.95
+    P.append(c.box("Jib", (2.0, 0.16, 0.18), (1.85, 0.25, zg), M["team"], bevel=0.01))
+    P += hazard("JibHaz", (1.85, 0.16, zg), 1.9, 0.16, "Y", M, n=10)
+    P.append(c.box("JibCross", (0.14, 1.3, 0.16), (2.75, 0.85, zg), M["steel_high"], bevel=0.01))
+    P.append(beam("JibLeg", (2.75, 1.45, 0.1), (2.75, 1.45, zg + 0.05), 0.12, M["steel_high"]))
+    P.append(beam("JibBrace", (2.75, 1.45, 1.6), (2.75, 0.5, zg - 0.05), 0.07, M["steel_high"]))
+    P.append(c.box("JibRoofShoe", (0.3, 0.3, 0.16), (0.95, 0.25, zg - 0.1), M["steel_high"], bevel=0.01))
+    P.append(c.box("Trolley", (0.3, 0.3, 0.16), (2.3, 0.25, zg - 0.16), M["steel_high"], bevel=0.01))
+    for s in (-1, 1):
+        P.append(beam(f"HookCable{s}", (2.3 + 0.08 * s, 0.25, zg - 0.22), (2.3 + 0.18 * s, 0.25, 2.05), 0.02, M["metal_high"]))
+    # The turret on the hook: a wedge with a stub gun.
+    tur = c.poly_z("HangingTurret", [(-0.3, -0.25), (0.3, -0.25), (0.36, 0.0), (0.2, 0.27), (-0.2, 0.27), (-0.36, 0.0)],
+                   1.85, 0.2, M["olive"], top_scale=0.85, bevel=0.012)
+    tur.location = (2.3, 0.25, 0)
+    tur.rotation_euler = (0, 0, math.radians(90))
+    P.append(tur)
+    P.append(c.cylinder("HangingGun", 0.035, 0.7, (1.85, 0.25, 1.95), M["metal"], axis="X", segments=12))
+    # Parts yard along the south (low props only toward the east).
+    for i in range(3):
+        P.append(c.cylinder(f"RoadWheel{i}", 0.17, 0.08, (0.7, -2.45, 0.15 + i * 0.085), M["rubber"], segments=18))
+    for i, (x, y) in enumerate(((-0.6, -2.4), (-0.3, -2.55))):
+        P += barrel(f"Drum{i}", (x, y, 0.1), M["rust"] if i else M["olive"], M["metal"])
+    P.append(c.box("ArmourPlates", (0.7, 0.4, 0.12), (-1.6, -2.45, 0.16), M["steel"], bevel=0.01, rot=(0, 0, 6)))
+    P.append(c.box("ArmourPlates2", (0.6, 0.36, 0.08), (-1.6, -2.45, 0.26), M["olive"], bevel=0.01, rot=(0, 0, -8)))
+    P.append(c.box("Crate1", (0.4, 0.4, 0.32), (1.2, -2.45, 0.26), M["wood"], bevel=0.015))
+    return dict(objects=[build_object(P, "FactoryBattle")], frames=1, fps=0, anim=None, footprint=[3, 3],
+                height_m=2.8, smoke=smoke, lights=lights)
+
+
+def build_factory_flame(M):
+    """Flame tank works: a fuel refinery. Gable-roofed hall on the east, a big spherical fuel tank on legs and two
+    bullet tanks with hazard bands, a pipe rack, scorch marks, and a tall flare stack with a burning tip.
+    Animated: the flare flickers (8 frames)."""
+    lights, smoke = [], []
+    P = pad((2.9, 2.9), M)
+    x0, x1, y0, y1 = -0.75, 1.95, -1.2, 1.75
+    hall(P, M, lights, x0, x1, y0, y1, wall_h=1.75, top=2.6, roof="gable")
+    tank_door(P, M, lights, x1)
+    # Spherical fuel tank (front-left), legs, hazard equator, ladder.
+    sc = (-1.75, -1.6, 1.2)
+    P.append(sphere("FuelSphere", 0.88, sc, M["tankpaint"], segs=32))
+    P.append(ring("SphereBand", 0.9, 0.82, 0.1, M["team"], axis="Z"))
+    P[-1].location = sc
+    P.append(ring("SphereBand2", 0.86, 0.75, 0.06, M["dark"], axis="Z"))
+    P[-1].location = (sc[0], sc[1], sc[2] + 0.38)
+    for k in range(6):
+        a = k * math.pi / 3 + 0.3
+        lx, ly = sc[0] + 0.72 * math.cos(a), sc[1] + 0.72 * math.sin(a)
+        P.append(beam(f"SphereLeg{k}", (lx, ly, 0.1), (lx, ly, sc[2] - 0.3), 0.08, M["steel"]))
+    P.append(beam("SphereLadder", (sc[0] + 0.9, sc[1] + 0.2, 0.1), (sc[0] + 0.55, sc[1] + 0.15, sc[2] + 0.75), 0.04,
+                  M["metal_high"]))
+    P.append(c.cylinder("SphereValve", 0.08, 0.14, (sc[0], sc[1], sc[2] + 0.92), M["metal_high"], segments=12))
+    # Two horizontal bullet tanks on saddles along the west, banded amber / black.
+    for i, x in enumerate((-2.45, -1.6)):
+        y, z, r, L = 0.75, 0.62, 0.38, 1.9
+        P.append(c.cylinder(f"Bullet{i}", r, L, (x, y, z), M["tankpaint"] if i else M["rust"], axis="Y", segments=24))
+        for e in (-1, 1):
+            P.append(sphere(f"BulletEnd{i}{e}", r * 0.98, (x, y + e * L / 2, z), M["tankpaint"] if i else M["rust"]))
+        for k in range(5):
+            P.append(c.cylinder(f"BulletBand{i}{k}", r + 0.01, 0.07, (x, y - 0.6 + k * 0.3, z),
+                                M["team"] if k % 2 == 0 else M["dark"], axis="Y", segments=24))
+        for k in (-1, 1):
+            P.append(c.box(f"Saddle{i}{k}", (0.6, 0.12, 0.3), (x, y + k * 0.6, 0.25), M["concrete"], bevel=0.01))
+        P.append(c.cylinder(f"BulletPipe{i}", 0.05, 0.6 + (x0 - x - r), ((x + x0) / 2, y + 0.4, z + 0.25), M["metal"],
+                            axis="X", segments=10))
+    # Pipe rack from the sphere along the hall's south wall.
+    for i, x in enumerate((-0.8, 0.2, 1.1)):
+        for s in (-1, 1):
+            P.append(c.box(f"RackLeg{i}{s}", (0.06, 0.06, 1.35), (x, -1.55 + s * 0.17, 0.75), M["steel"], bevel=0.0))
+        P.append(c.box(f"RackBeam{i}", (0.06, 0.46, 0.06), (x, -1.55, 1.42), M["steel"], bevel=0.0))
+    for k, (dz, mat) in enumerate(((0.0, "rust"), (0.12, "metal"), (0.0, "team"))):
+        P.append(c.cylinder(f"RackPipe{k}", 0.05, 2.3, (0.05, -1.68 + k * 0.13, 1.5 + dz), M[mat], axis="X", segments=12))
+    P.append(beam("SpherePipe", (sc[0] + 0.85, sc[1] + 0.05, 1.5), (-0.95, -1.55, 1.5), 0.1, M["rust"]))
+    # Flare stack at the back (north-west), braced, with a scorched burner tip.
+    fx, fy, fh = -2.4, 2.3, 4.7
+    P.append(c.cylinder("Flare", 0.13, fh - 0.1, (fx, fy, 0.1 + (fh - 0.1) / 2), M["steel_high"], segments=16,
+                        radius_top=0.09))
+    P.append(c.box("FlareFoot", (0.6, 0.6, 0.2), (fx, fy, 0.2), M["concrete"], bevel=0.02))
+    for k in range(3):
+        a = k * 2 * math.pi / 3 + 0.4
+        P.append(beam(f"FlareStay{k}", (fx + 0.45 * math.cos(a), fy + 0.45 * math.sin(a), 0.1), (fx, fy, 2.6), 0.04,
+                      M["steel_high"]))
+    for k, z in enumerate((1.6, 3.2)):
+        P.append(c.cylinder(f"FlareBand{k}", 0.13, 0.12, (fx, fy, z), M["team"] if k == 0 else M["dark"], segments=16))
+    P.append(c.cylinder("FlareTip", 0.13, 0.3, (fx, fy, fh - 0.05), M["soot"], segments=16))
+    P.append(c.cylinder("FlarePlatform", 0.32, 0.04, (fx, fy, fh - 0.45), M["steel_high"], segments=16))
+    P.append(beam("FlarePipe", (-1.6, 1.15, 0.9), (fx, fy - 0.1, 0.9), 0.08, M["rust"]))
+    smoke.append([fx, fy, round(fh + 0.55, 3)])
+    lights.append([fx, fy, round(fh + 0.3, 3)])
+    # Scorch marks round the flare base, on the pad and up the hall's west wall; low drums near the door corner.
+    scorch(P, M, "ScorchFlare", fx, fy, 0.101, 0.7, 1)
+    scorch(P, M, "ScorchPad", 0.4, -2.4, 0.101, 0.5, 2)
+    P.append(c.box("WallScorch", (0.02, 0.9, 0.6), (x0 - 0.05, 0.4, 1.0), M["soot"], bevel=0.0))
+    P += barrel("FuelDrum1", (-0.4, -2.45, 0.1), M["rust"], M["team"])
+    P += barrel("FuelDrum2", (-0.1, -2.55, 0.1), M["tankpaint"], M["team"])
+    P += barrel("FuelDrum3", (-0.25, -2.25, 0.1), M["olive"], M["metal"], tilt=(90, 0, 20))
+    body = build_object(P, "FactoryFlame")
+
+    # Animated flare flame: nested emissive cones, flickering in height and lean.
+    F = [c.cylinder("FlameOuter", 0.16, 0.6, (0, 0, 0.3), M["flame"], segments=12, radius_top=0.02, bevel=0.0),
+         c.cylinder("FlameCore", 0.09, 0.4, (0, 0, 0.2), M["light"], segments=10, radius_top=0.01, bevel=0.0)]
+    flame = build_object(F, "Flame")
+    flame.location = (fx, fy, fh + 0.1)
+    flame.rotation_mode = "XYZ"
+    rnd = random.Random(42)
+    jitter = [(rnd.uniform(0.75, 1.3), rnd.uniform(-12, 12), rnd.uniform(-12, 12)) for _ in range(8)]
+
+    def anim(f):
+        h, rx, ry = jitter[f]
+        flame.scale = (1.0 + (1.3 - h) * 0.3, 1.0 + (1.3 - h) * 0.3, h)
+        flame.rotation_euler = (math.radians(rx), math.radians(ry), 0)
+
+    return dict(objects=[body, flame], frames=8, fps=8, anim=anim, footprint=[3, 3], height_m=2.6, smoke=smoke,
+                lights=lights)
+
+
+def build_factory_siege(M):
+    """Siege works: a heavy gable-roofed gun shop, a tall goliath crane over the west yard with a howitzer barrel
+    hanging from its trolley and more barrels on a trestle, and a curved-roof ammo bunker with a shell stack
+    behind sandbags."""
+    lights, smoke = [], []
+    P = pad((2.9, 2.9), M)
+    x0, x1, y0, y1 = -0.6, 1.95, -1.05, 1.9
+    hall(P, M, lights, x0, x1, y0, y1, wall_h=1.9, top=3.0, roof="gable")
+    tank_door(P, M, lights, x1)
+    smokestack(P, M, smoke, "Stack", 0.2, 1.55, 2.1, 4.1, r=0.16)
+    # Goliath crane: two A-frame leg pairs carrying twin girders along x.
+    zt = 3.5
+    ya, yb = -2.6, -1.2
+    ym = (ya + yb) / 2
+    for i, x in enumerate((-2.7, -0.8)):
+        for y in (ya, yb):
+            P.append(beam(f"CraneLeg{i}{y}", (x, y, 0.1), (x, ym + (y - ym) * 0.25, zt - 0.1), 0.12, M["steel_high"]))
+        P.append(beam(f"CraneSill{i}", (x, ya, 0.2), (x, yb, 0.2), 0.12, M["steel_high"]))
+        P.append(beam(f"CraneTie{i}", (x, ya + 0.35, 1.6), (x, yb - 0.35, 1.6), 0.07, M["steel_high"]))
+        P.append(c.box(f"CraneHead{i}", (0.3, 0.9, 0.22), (x, ym, zt), M["steel_high"], bevel=0.01))
+    for s in (-1, 1):
+        P.append(c.box(f"Girder{s}", (2.4, 0.16, 0.26), (-1.75, ym + s * 0.25, zt + 0.16), M["team"], bevel=0.01))
+        P += hazard(f"GirderHaz{s}", (-1.75, ym + s * 0.34, zt + 0.16), 2.3, 0.2, "Y", M, n=12)
+    P.append(c.box("CraneCab", (0.36, 0.3, 0.3), (-0.95, ym - 0.45, zt - 0.1), M["olive"], bevel=0.015))
+    P.append(c.box("CraneCabWin", (0.3, 0.02, 0.12), (-0.95, ym - 0.61, zt - 0.06), M["glass"], bevel=0.0))
+    P.append(c.box("Trolley", (0.4, 0.66, 0.2), (-1.65, ym, zt + 0.38), M["steel_high"], bevel=0.01))
+    # Howitzer barrel slung from the trolley.
+    zb = 2.05
+    for s in (-1, 1):
+        P.append(beam(f"Sling{s}", (-1.65, ym, zt + 0.3), (-1.65 + s * 0.6, ym, zb + 0.09), 0.025, M["metal_high"]))
+    P.append(c.cylinder("SlungBarrel", 0.085, 1.9, (-1.65, ym, zb), M["metal"], axis="X", segments=18,
+                        radius_top=0.07))
+    P.append(c.cylinder("SlungJacket", 0.12, 0.55, (-2.3, ym, zb), M["olive"], axis="X", segments=18))
+    P.append(c.box("SlungBrake", (0.22, 0.26, 0.2), (-0.65, ym, zb), M["metal"], bevel=0.015))
+    # Barrels on a timber trestle under the crane.
+    for i, y in enumerate((ya + 0.25, ya + 0.55)):
+        P.append(c.cylinder(f"RackBarrel{i}", 0.07, 1.7, (-1.75, y, 0.48), M["metal"], axis="X", segments=16,
+                            radius_top=0.06))
+    for x in (-2.35, -1.15):
+        P.append(c.box(f"Trestle{x}", (0.14, 0.75, 0.36), (x, ya + 0.4, 0.28), M["wood"], bevel=0.01))
+    # Curved-roof ammo bunker at the back (north-west), sandbagged, with shells stacked outside.
+    bx, by, br, bl = -1.85, 1.35, 0.72, 1.7
+    P.append(c.cylinder("Bunker", br, bl, (bx, by, 0.1), M["roof"], axis="Y", segments=24))
+    P.append(c.cylinder("BunkerEnd", br * 0.98, 0.06, (bx, by - bl / 2, 0.1), M["concrete"], axis="Y", segments=24))
+    P.append(c.box("BunkerDoor", (0.5, 0.04, 0.55), (bx, by - bl / 2 - 0.03, 0.37), M["steel"], bevel=0.006))
+    P += hazard("BunkerHaz", (bx, by - bl / 2 - 0.05, 0.7), 0.6, 0.08, "Y", M, n=6)
+    P += lamp("BunkerLamp", (bx, by - bl / 2 - 0.08, 0.82), M, lights=lights)
+    P += sandbags("BunkerSbL", (bx - 0.75, by - 0.95), (bx - 0.75, by - 1.4), 3, M["sandbag"], seed=21)
+    P += sandbags("BunkerSbR", (bx + 0.72, by - 0.95), (bx + 0.72, by - 1.4), 3, M["sandbag"], seed=22)
+    P += sandbags("BunkerSbTop", (bx - 0.5, by + 0.85), (bx + 0.5, by + 0.85), 3, M["sandbag"], seed=23)
+    for row in range(3):
+        for k in range(4 - row):
+            x = bx - 0.2 - 0.18 * (3 - row) / 2 + k * 0.18 + 0.32
+            P.append(c.cylinder(f"Shell{row}{k}", 0.075, 0.42, (x, by - 1.35, 0.18 + row * 0.13), M["olive"] if k % 2 else M["rust"],
+                                axis="Y", segments=12))
+            P.append(c.cylinder(f"ShellTip{row}{k}", 0.075, 0.12, (x, by - 1.62, 0.18 + row * 0.13), M["metal"],
+                                axis="Y", segments=12, radius_top=0.015))
+    # Sandbag wall along the south edge (low).
+    P += sandbags("SouthSb", (-0.4, -2.7), (1.1, -2.7), 2, M["sandbag"], seed=24)
+    # margin: the tall crane's faint second shadow (from the HDRI sun) reaches past the fitted sun shadow.
+    return dict(objects=[build_object(P, "FactorySiege")], frames=1, fps=0, anim=None, footprint=[3, 3],
+                height_m=3.0, smoke=smoke, lights=lights, margin=32)
+
+
+def build_factory_flak(M):
+    """Air-defence plant: a flat-roofed concrete-and-sheet works with a test-fire twin AA gun pointing at the sky
+    on its roof, a radome on a short tower, antenna masts, and a search radar array on a tower that turns
+    (8 frames, half a turn per loop; the array is symmetric)."""
+    lights, smoke = [], []
+    P = pad((2.9, 2.9), M)
+    x0, x1, y0, y1 = -1.0, 1.95, -1.35, 1.65
+    wall_h = 2.3
+    hall(P, M, lights, x0, x1, y0, y1, wall_h=wall_h, roof="flat")
+    tank_door(P, M, lights, x1)
+    rz = wall_h + 0.12
+    # Test-fire AA gun on the roof, in a sandbag ring, barrels raised toward the north-east sky.
+    gx, gy = 0.75, 0.2
+    P.append(c.cylinder("GunRing", 0.42, 0.1, (gx, gy, rz + 0.05), M["steel"], segments=24))
+    P.append(c.cylinder("GunTurntable", 0.3, 0.12, (gx, gy, rz + 0.16), M["olive"], segments=24))
+    for s in (-1, 1):
+        P.append(c.box(f"GunCheek{s}", (0.06, 0.3, 0.3), (gx + 0.14 * s, gy, rz + 0.36), M["olive"], bevel=0.01))
+    elev, yaw = math.radians(55), math.radians(-35)
+    d = Vector((math.sin(-yaw) * math.cos(elev), math.cos(yaw) * math.cos(elev), math.sin(elev)))
+    side = Vector((math.cos(yaw), math.sin(yaw), 0))
+    pivot = Vector((gx, gy, rz + 0.42))
+    P.append(beam("GunCradle", pivot - d * 0.2, pivot + d * 0.25, 0.16, M["metal"]))
+    for s in (-1, 1):
+        o = pivot + side * 0.07 * s
+        P.append(beam(f"GunBarrel{s}", o, o + d * 1.15, 0.045, M["metal"]))
+        P.append(beam(f"GunFlash{s}", o + d * 1.1, o + d * 1.2, 0.07, M["metal"]))
+    P.append(c.cylinder("GunDrum", 0.1, 0.08, tuple(pivot - side * 0.18), M["team"], axis="X", segments=16))
+    roof_bags = sandbags("GunSb", (gx - 0.55, gy - 0.55), (gx + 0.55, gy - 0.55), 2, M["sandbag"], seed=31) + \
+        sandbags("GunSbW", (gx - 0.6, gy - 0.45), (gx - 0.6, gy + 0.45), 2, M["sandbag"], seed=32)
+    for o in roof_bags:
+        o.location.z += rz
+    P += roof_bags
+    P += lamp("GunLamp", (gx + 0.5, gy - 0.5, rz + 0.3), M, lights=lights)
+    # Radome on a short braced tower at the back (north-west).
+    dx, dy = -2.05, 1.6
+    P += lattice("DomeTower", (0.45, 0.45), (0.38, 0.38), 0.1, 1.9, 2, 0.08, M["steel_high"], center=(dx, dy))
+    P.append(c.box("DomeDeck", (1.0, 1.0, 0.1), (dx, dy, 1.95), M["steel_high"], bevel=0.01))
+    dome = rock("Radome", (0.66, 0.66, 0.66), (dx, dy, 2.25), M["tankpaint"], seed=7, subdiv=2)
+    dome.rotation_euler = (0, 0, 0)
+    for v in dome.data.vertices:
+        v.co = v.co.normalized() * 0.66  # keep it a clean faceted dome (rock() jitters)
+    P.append(dome)
+    P.append(ring("DomeBand", 0.67, 0.6, 0.12, M["team"], axis="Z"))
+    P[-1].location = (dx, dy, 2.3)
+    P.append(c.cylinder("DomeBeacon", 0.04, 0.06, (dx, dy, 2.94), M["redlight"], segments=10))
+    lights.append([dx, dy, 2.94])
+    # Antenna masts: a guyed lattice mast at the back, whips on the roof.
+    P += lattice("Mast", (0.12, 0.12), (0.05, 0.05), 0.1, 4.6, 5, 0.035, M["steel_high"], center=(-0.6, 2.45))
+    P.append(c.box("MastArm", (0.6, 0.03, 0.03), (-0.6, 2.45, 4.2), M["metal_high"], bevel=0.0))
+    P.append(c.cylinder("MastBeacon", 0.035, 0.06, (-0.6, 2.45, 4.64), M["redlight"], segments=10))
+    lights.append([-0.6, 2.45, 4.64])
+    for i, (x, y, h) in enumerate(((-0.6, 1.4, 0.9), (0.0, 1.45, 0.7), (1.6, 1.4, 0.8))):
+        P.append(beam(f"Whip{i}", (x, y, rz), (x, y, rz + h), 0.02, M["metal_high"], round_=True))
+    P.append(c.box("RoofAC", (0.5, 0.36, 0.3), (-0.4, -0.7, rz + 0.15), M["sheet"], bevel=0.015))
+    # Search radar tower at the front-west; the array on top turns.
+    sx_, sy_ = -2.1, -1.65
+    P += lattice("RadarTower", (0.32, 0.32), (0.18, 0.18), 0.1, 2.25, 3, 0.06, M["steel_high"], center=(sx_, sy_))
+    P.append(c.box("RadarDeck", (0.5, 0.5, 0.06), (sx_, sy_, 2.28), M["steel_high"], bevel=0.005))
+    P += sandbags("FlakSb", (-2.75, -0.6), (-2.75, 0.6), 2, M["sandbag"], seed=33)
+    P += barrel("FlakDrum", (0.9, -2.5, 0.1), M["olive"], M["team"])
+    P.append(c.box("AmmoCase", (0.5, 0.3, 0.22), (0.3, -2.5, 0.21), M["olive"], bevel=0.012))
+    body = build_object(P, "FactoryFlak")
+
+    A = [c.cylinder("ArrayHub", 0.12, 0.2, (0, 0, 0.1), M["steel_high"], segments=16),
+         c.box("ArrayBoom", (1.4, 0.08, 0.08), (0, 0, 0.25), M["steel_high"], bevel=0.006)]
+    A.append(c.box("Array", (1.5, 0.06, 0.34), (0, 0, 0.48), M["metal_high"], bevel=0.008))
+    for k in range(4):
+        A.append(c.box(f"ArrayRib{k}", (1.46, 0.09, 0.025), (0, 0, 0.36 + k * 0.08), M["team"] if k % 3 == 0 else M["steel_high"],
+                       bevel=0.0))
+    for s in (-1, 1):
+        A.append(c.box(f"ArrayEnd{s}", (0.06, 0.12, 0.4), (0.75 * s, 0, 0.48), M["steel_high"], bevel=0.005))
+    array = build_object(A, "RadarArray")
+    array.location = (sx_, sy_, 2.31)
+    array.rotation_mode = "XYZ"
+
+    def anim(f):
+        array.rotation_euler = (0, 0, f * math.pi / 8)
+
+    return dict(objects=[body, array], frames=8, fps=8, anim=anim, footprint=[3, 3], height_m=2.6, smoke=smoke,
+                lights=lights)
+
+
+BUILDERS = {"hq": build_hq, "factory": build_factory, "mine": build_mine, "radar": build_radar, "tech": build_tech,
+            "factory_battle": build_factory_battle, "factory_flame": build_factory_flame,
+            "factory_siege": build_factory_siege, "factory_flak": build_factory_flak}
 
 # --- Rendering ----------------------------------------------------------------------------------------
 
@@ -1021,7 +1434,7 @@ def _axes():
     return rot.col[0], rot.col[1], sun
 
 
-def fit_frame(objects, frames, anim):
+def fit_frame(objects, frames, anim, margin=MARGIN_PX):
     """Frame size (px) and camera target that contain every frame's geometry and its ground shadow."""
     R, U, L = _axes()
     lo, hi = [1e9, 1e9], [-1e9, -1e9]
@@ -1040,8 +1453,8 @@ def fit_frame(objects, frames, anim):
                     r, u = q.dot(R), q.dot(U)
                     lo[0], lo[1] = min(lo[0], r), min(lo[1], u)
                     hi[0], hi[1] = max(hi[0], r), max(hi[1], u)
-    w = int(math.ceil(((hi[0] - lo[0]) * PPM + 2 * MARGIN_PX) / 4) * 4)
-    h = int(math.ceil(((hi[1] - lo[1]) * PPM + 2 * MARGIN_PX) / 4) * 4)
+    w = int(math.ceil(((hi[0] - lo[0]) * PPM + 2 * margin) / 4) * 4)
+    h = int(math.ceil(((hi[1] - lo[1]) * PPM + 2 * margin) / 4) * 4)
     rc, uc = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
     target = R * rc + U * uc
     anchor = [round(w / 2 - rc * PPM, 2), round(h / 2 + uc * PPM, 2)]
@@ -1093,7 +1506,7 @@ def render_building(name, out_dir):
     M = materials()
     spec = BUILDERS[name](M)
     objects, frames, anim = spec["objects"], spec["frames"], spec["anim"]
-    w, h, target, anchor = fit_frame(objects, frames, anim)
+    w, h, target, anchor = fit_frame(objects, frames, anim, spec.get("margin", MARGIN_PX))
     print("FRAME", name, w, h, "anchor", anchor)
     # Blender's ortho scale spans the larger image side.
     scene = render_setup.setup(w, h, max(w, h) / PPM, samples=32 if QUICK else 64, target=target)
