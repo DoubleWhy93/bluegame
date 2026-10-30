@@ -15,7 +15,8 @@ Open the folder in Godot 4.7+ (Project Manager → Import → select `project.go
 ## How to play
 
 - **Goal:** capture the enemy HQ (red, east). You lose if yours is captured.
-- **Capturing:** bring a building to 0 HP and it switches to your side.
+- **Capturing:** buildings are never destroyed. When one hits 0 HP it goes to whichever side dealt it the most
+  damage since it last changed hands (not whoever landed the final hit), and restarts at 40% HP.
 - **Buildings:** HQ spawns UFOs · Tank Factory spawns tanks · Gold Mine earns gold · Radar earns fighter strikes ·
   Tech Center earns tech points.
 - **Factories:** click one of yours to choose what it builds and to upgrade it. Right-click the ground to set its

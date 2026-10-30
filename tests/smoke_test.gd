@@ -75,6 +75,17 @@ func _run() -> void:
 	_check(not is_instance_valid(tank) or tank.hp < tank.max_hp, "player UFO damages an enemy tank it was ordered to attack")
 	_check(ufo.is_idle() or ufo.order_target == tank, "UFO doesn't wander off to another target")
 
+	# Capture goes to whoever dealt the most damage, not the last hit.
+	var mine: Building
+	for b in game.buildings:
+		if b.kind == "mine" and b.team == Team.NEUTRAL:
+			mine = b
+			break
+	mine.take_damage(mine.max_hp * 0.7, Team.PLAYER)
+	mine.take_damage(mine.max_hp, Team.ENEMY)
+	_check(mine.team == Team.PLAYER, "building goes to the side that dealt the most damage")
+	_check(mine.damage_by.is_empty(), "damage tally resets after a capture")
+
 	fac._on_depleted(Team.ENEMY)
 	_check(fac.tier == 1 and fac.tank_type == "battle" and fac.rally == null, "captured factory resets tier, type and rally")
 

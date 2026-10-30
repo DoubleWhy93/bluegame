@@ -1,6 +1,7 @@
 class_name Building
 extends Entity
-## A fixed map structure. Buildings are never destroyed: at 0 HP they switch to the attacker's team.
+## A fixed map structure. Buildings are never destroyed: at 0 HP they switch to whichever side dealt them
+## the most damage since they last changed hands (not whoever landed the last hit).
 
 var kind := ""
 var cell := Vector2i.ZERO
@@ -13,6 +14,8 @@ var tank_type := "battle"
 var tier := 1
 ## Factories: where new tanks drive to (world point), or null for the default spot outside the door.
 var rally: Variant = null
+## Damage taken from each side since the last capture (team -> HP removed). Decides who captures it.
+var damage_by := {}
 
 
 func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
@@ -131,9 +134,28 @@ func _process(delta: float) -> void:
 				game.strike_charges[team] = int(game.strike_charges[team]) + 1
 
 
+func take_damage(amount: float, attacker_team: int, from_air := false) -> void:
+	if is_alive() and Team.hostile(team, attacker_team):
+		# Only HP actually removed counts, so overkill on the final hit doesn't tip the result.
+		damage_by[attacker_team] = float(damage_by.get(attacker_team, 0.0)) + minf(amount, hp)
+	super.take_damage(amount, attacker_team, from_air)
+
+
+## The side that has dealt this building the most damage, or `fallback` if nobody has.
+func top_damager(fallback: int) -> int:
+	var best := fallback
+	var best_d := -1.0
+	for t: int in damage_by:
+		if Team.hostile(team, t) and float(damage_by[t]) > best_d:
+			best_d = float(damage_by[t])
+			best = t
+	return best
+
+
 func _on_depleted(attacker_team: int) -> void:
 	var old_team := team
-	team = attacker_team
+	team = top_damager(attacker_team)
+	damage_by.clear()
 	hp = max_hp * Defs.CAPTURE_HP_FRACTION
 	timer = 0.0
 	# A captured factory starts over: tier 1, default type, no rally point.
