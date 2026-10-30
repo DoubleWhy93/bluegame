@@ -30,7 +30,7 @@ const LAB_CAP := 2
 const AIRCRAFT := {
 	"fighter": {"name": "Fighter Strike", "key": "F", "interval": 35.0 / PACE, "max": 3},
 	"bomber": {"name": "Bomber", "key": "B", "interval": 45.0 / PACE, "max": 2,
-		"bombs": 7, "spacing": 1.7, "radius": 2.0, "damage": 110.0},
+		"bombs": 7, "spacing": 1.7, "radius": 2.0, "damage": 75.0},
 	"gunship": {"name": "Gunship", "key": "G", "interval": 50.0 / PACE, "max": 2,
 		"hp": 420.0, "speed": 10.0 * PACE, "loiter": 12.0, "range": 5.5, "damage": 22.0, "cooldown": 0.35 / PACE},
 }
