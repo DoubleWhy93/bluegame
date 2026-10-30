@@ -164,6 +164,7 @@ func _process(delta: float) -> void:
 			if timer >= production_interval():
 				timer = 0.0
 				game.air[team][k] = int(game.air[team][k]) + 1
+				(view as BuildingView).on_produced()
 				if team == Team.PLAYER:
 					game.hud.toast("%s ready  [%s]" % [String(Defs.AIRCRAFT[k].name), String(Defs.AIRCRAFT[k].key)], Team.color(team))
 

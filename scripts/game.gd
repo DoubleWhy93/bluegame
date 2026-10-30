@@ -467,6 +467,7 @@ func spawn_tank(f: Building) -> void:
 	t.face(Vector3(f.exit_side, 0, 0))
 	units.append(t)
 	Fx.ring(world, t.global_position + Vector3.UP * 0.1, Team.color(t.team), 1.5)
+	(f.view as BuildingView).on_produced()
 	var ai := ai_for(f.team)
 	if ai != null and f.rally == null:
 		ai.on_tank_spawned(t)
@@ -523,6 +524,7 @@ func spawn_ufo(hq: Building) -> void:
 	world.add_child(u)
 	u.global_position = hq.global_position + Vector3.UP * 2.5
 	units.append(u)
+	(hq.view as BuildingView).on_produced()
 
 
 func on_entity_destroyed(e: Entity) -> void:

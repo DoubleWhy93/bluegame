@@ -127,9 +127,11 @@ def anchor(frame, target):
     return [round(w / 2 - t.dot(right) * PPM, 2), round(h / 2 + t.dot(up) * PPM, 2)]
 
 
-def render_sheet(objects, root, out_dir, sheet, dirs, frame, target=(0, 0, 0), shadow=False, teams=True):
+def render_sheet(objects, root, out_dir, sheet, dirs, frame, target=(0, 0, 0), shadow=False, teams=True,
+                 normal_hide=()):
     """Render `dirs` frames of `objects` turning `root` about Z. With teams, writes <sheet>_player.png and
-    <sheet>_enemy.png, else <sheet>.png; always <sheet>_n.png."""
+    <sheet>_enemy.png, else <sheet>.png; always <sheet>_n.png. Objects in `normal_hide` (e.g. a translucent
+    rotor disc) are left out of the normal pass."""
     scene = render_setup.setup(frame, frame, frame / PPM, samples=SAMPLES, target=target)
     catcher = None
     if shadow:
@@ -148,7 +150,8 @@ def render_sheet(objects, root, out_dir, sheet, dirs, frame, target=(0, 0, 0), s
                 set_team(objects, v)
             scene.render.filepath = os.path.join(frames_dir, f"{v}{i:03d}.png")
             bpy.ops.render.render(write_still=True)
-        render_setup.render_normals(os.path.join(frames_dir, f"n{i:03d}.png"), hide=[catcher] if catcher else [])
+        render_setup.render_normals(os.path.join(frames_dir, f"n{i:03d}.png"),
+                                    hide=([catcher] if catcher else []) + list(normal_hide))
     root.rotation_euler = (0, 0, 0)
     if catcher:
         bpy.data.objects.remove(catcher, do_unlink=True)
@@ -210,3 +213,45 @@ def lathe(name, profile_rz, mat, segments=32, bevel=0.0, loc=(0, 0, 0)):
     c._smooth(ob)
     ob.location = Vector(loc)
     return ob
+
+
+def loft(name, sections, mat, sides=12, bevel=0.0, squareness=(0.7, 0.8)):
+    """Solid through elliptical cross-sections (y, half_width, half_height, z_centre), slightly squared off."""
+    import bmesh
+    import common as c
+
+    bm = bmesh.new()
+    rings = []
+    for y, hw, hh, zc in sections:
+        ring = []
+        for i in range(sides):
+            a = 2 * math.pi * i / sides
+            ca, sa = math.cos(a), math.sin(a)
+            x = hw * math.copysign(abs(ca) ** squareness[0], ca)
+            z = zc + hh * math.copysign(abs(sa) ** squareness[1], sa)
+            ring.append(bm.verts.new((x, y, z)))
+        rings.append(ring)
+    for r0, r1 in zip(rings, rings[1:]):
+        for i in range(sides):
+            j = (i + 1) % sides
+            bm.faces.new((r0[i], r0[j], r1[j], r1[i]))
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = c._link(name, bm, mat, bevel)
+    c._smooth(ob)
+    return ob
+
+
+def translucent(name, color, alpha):
+    """Unweathered see-through material (rotor blur discs)."""
+    m = bpy.data.materials.new(name)
+    try:
+        m.use_nodes = True
+    except Exception:
+        pass
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Alpha"].default_value = alpha
+    bsdf.inputs["Roughness"].default_value = 0.6
+    return m

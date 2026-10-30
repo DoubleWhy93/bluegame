@@ -140,6 +140,11 @@ if __name__ == "__main__":
 
     muzzle = bpy.data.objects.get("Muzzle")
     muzzle_m = [0.0, round(pivot.z, 3)]
+    # The render loops leave hull and turret turned to the last frame's heading; face them north again so the
+    # muzzle is measured straight ahead of the pivot.
+    hull.rotation_euler = (0, 0, 0)
+    turret.rotation_euler = (0, 0, 0)
+    bpy.context.view_layer.update()
     if muzzle is not None:
         mw = muzzle.matrix_world.translation
         muzzle_m = [round(mw.y, 3), round(mw.z, 3)]

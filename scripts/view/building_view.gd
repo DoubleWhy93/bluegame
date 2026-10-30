@@ -14,6 +14,10 @@ var _smoke: CPUParticles2D
 var _fire: CPUParticles2D
 var _fire_light: PointLight2D
 var _anim := 0.0
+## Ambient effects that run while the building is owned (steam, pulsing lights...), per kind.
+var _ambient: Array[Node] = []
+var _pulse: PointLight2D
+var _pulse_t := 0.0
 ## Factories: a sign by the door showing the tank this factory builds.
 var _sign: PanelContainer
 var _sign_icon: SheetIcon
@@ -36,6 +40,7 @@ func setup(p_building: Building) -> void:
 		_lights.append(l)
 	if building.kind == "factory":
 		_make_sign()
+	_make_ambient()
 	WorldView.current.units.add_child(self)
 	position = WorldView.to_screen(building.position)
 	_anim = randf() * 10.0
@@ -70,6 +75,7 @@ func _process(delta: float) -> void:
 		_update_team()
 	elif _sign != null and building.tier != _sign_tier:
 		_update_sign()
+	_animate_ambient(delta)
 	var m := Sheet.meta(_sheet)
 	var frames := int(m.get("frames", 1))
 	if frames > 1 and building.team != Team.NEUTRAL:
@@ -156,6 +162,77 @@ func _update_sign() -> void:
 	_sign_icon.add_layer(sheet, sheet + "_hull", "", 20)
 	_sign_icon.add_layer(sheet, sheet + "_turret", "", 20)
 	(_sign.get_theme_stylebox("panel") as StyleBoxFlat).border_color = Team.color(_team)
+
+
+## Per-kind working animation, on top of the sprite sheet's own frames.
+func _make_ambient() -> void:
+	var half := Vector2(building.size) * Defs.TILE * 0.5
+	match building.kind:
+		"power":
+			# Cooling-tower steam and a humming glow.
+			for p: Vector2 in [Vector2(-0.4, -0.3), Vector2(0.5, 0.2)]:
+				var s := Fx.stack_smoke()
+				s.color_ramp = Fx._ramp([Color(0.85, 0.85, 0.82, 0.0), Color(0.9, 0.9, 0.88, 0.5), Color(1, 1, 1, 0.0)], [0.0, 0.15, 1.0])
+				s.position = Iso.to_screen(p, 3.2)
+				add_child(s)
+				_ambient.append(s)
+			_pulse = Fx.light(Color(0.55, 0.85, 1.0), 0.0, 3.0)
+			_pulse.position = Iso.to_screen(Vector2.ZERO, 1.5)
+			add_child(_pulse)
+		"lab":
+			_pulse = Fx.light(Color(0.6, 0.45, 1.0), 0.0, 4.5)
+			_pulse.position = Iso.to_screen(Vector2.ZERO, 2.0)
+			add_child(_pulse)
+		"airfield":
+			# Runway edge lights chasing toward the runway's end.
+			var lights := Node2D.new()
+			var state := {"t": 0.0}
+			lights.draw.connect(func() -> void:
+				for i in 8:
+					var on := int(state.t * 6.0) % 8 == i
+					var p := Iso.to_screen(Vector2(-half.x + 0.5 + i * (half.x * 2.0 - 1.0) / 7.0, half.y - 0.3), 0.1)
+					lights.draw_circle(p, 3.0 if on else 1.8, Color(1.0, 0.85, 0.4) if on else Color(0.6, 0.35, 0.15)))
+			lights.set_meta("state", state)
+			add_child(lights)
+			_ambient.append(lights)
+
+
+## Called when this building finishes producing something (a tank, an aircraft, a UFO).
+func on_produced() -> void:
+	match building.kind:
+		"factory", "lab":
+			# Door lights up and dust kicks out as the vehicle rolls out (the door is on the east side).
+			var door := Iso.to_screen(Vector2(float(building.size.x) * Defs.TILE * 0.5 * building.exit_side, 0.0), 0.8)
+			var l := Fx.light(Color(1.0, 0.8, 0.45), 2.2, 3.5)
+			l.position = door
+			add_child(l)
+			var tw := l.create_tween()
+			tw.tween_property(l, "energy", 0.0, 1.2)
+			tw.tween_callback(l.queue_free)
+			Fx.muzzle_dust(null, building.global_position + Vector3(float(building.size.x) * Defs.TILE * 0.5 * building.exit_side, 0.0, 0.0))
+		"airfield", "radar", "hq":
+			if _pulse == null:
+				_pulse = Fx.light(Team.color(_team), 0.0, 4.0)
+				_pulse.position = Iso.to_screen(Vector2.ZERO, 1.5)
+				add_child(_pulse)
+			_pulse_t = 1.0
+
+
+func _animate_ambient(delta: float) -> void:
+	var on := _team != Team.NEUTRAL
+	for n in _ambient:
+		if n is CPUParticles2D:
+			(n as CPUParticles2D).emitting = on
+		elif n.has_meta("state"):
+			n.visible = on
+			n.get_meta("state").t += delta
+			(n as Node2D).queue_redraw()
+	if _pulse != null:
+		_pulse_t = maxf(0.0, _pulse_t - delta)
+		var base := 0.0
+		if on and (building.kind == "power" or building.kind == "lab"):
+			base = 0.5 + 0.35 * sin(Time.get_ticks_msec() * 0.0017)
+		_pulse.energy = base + _pulse_t * 2.0
 
 
 func _update_team() -> void:
