@@ -87,16 +87,25 @@ func _ready() -> void:
 	rbox.add_child(_start)
 	_show(open_briefing if open_briefing != "" else String(Game.LEVELS[0]))
 	open_briefing = ""
-	# --shot=PATH [--level=NAME]: screenshot the briefing (for checking the menu without a person).
-	for arg in OS.get_cmdline_user_args():
+	# Command-line runs: --menu-shot=PATH [--level=NAME] screenshots a briefing; any game option
+	# (--autoplay, --shot=, --level=, ...) skips the menu and starts that mission directly.
+	var args := OS.get_cmdline_user_args()
+	var menu_shot := ""
+	for arg in args:
+		if arg.begins_with("--menu-shot="):
+			menu_shot = arg.trim_prefix("--menu-shot=")
+	for arg in args:
 		if arg.begins_with("--level="):
 			_show(arg.trim_prefix("--level="))
-		elif arg.begins_with("--shot="):
-			var path := arg.trim_prefix("--shot=")
-			await get_tree().create_timer(0.8).timeout
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png(path)
-			get_tree().quit()
+	if menu_shot == "" and not args.is_empty():
+		_begin.call_deferred()
+		return
+	if menu_shot != "":
+		var path := menu_shot
+		await get_tree().create_timer(0.8).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(path)
+		get_tree().quit()
 
 
 func _load(name: String) -> Dictionary:
