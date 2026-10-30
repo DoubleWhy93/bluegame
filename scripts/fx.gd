@@ -89,6 +89,30 @@ static func muzzle_blast(_parent: Node, pos: Vector3, dir: Vector3, size := 1.0)
 	dust.scale_amount_curve = _grow_curve(0.6, 1.8)
 
 
+## Artillery landing: a big blast, a shockwave ring of dust, earth and debris thrown up, a lasting crater,
+## and a small camera shake.
+static func heavy_impact(_parent: Node, ground: Vector3, size := 1.6) -> void:
+	var at := WorldView.to_screen(ground)
+	explosion_at(at, size)
+	_flash(at + Vector2(0, -16), Color(1.0, 0.6, 0.25), 3.6, 9.0 * size, 0.8)
+	var ring := _burst(at, 36, 1.0, Color(0.45, 0.4, 0.33, 0.75), Color(0.5, 0.45, 0.38, 0.0), 260.0 * size, 180.0)
+	ring.direction = Vector2.RIGHT
+	ring.gravity = Vector2.ZERO
+	ring.damping_min = 260.0
+	ring.damping_max = 320.0
+	ring.scale_amount_min = 0.4 * size
+	ring.scale_amount_max = 0.7 * size
+	ring.scale_amount_curve = _grow_curve(0.6, 2.0)
+	# Flatten the ring onto the ground plane.
+	ring.scale = Vector2(1.0, sin(Iso.ELEVATION))
+	var clods := _burst(at, int(18 * size), 1.1, Color(0.18, 0.14, 0.1), Color(0.2, 0.16, 0.12, 0.0), 380.0 * size, 35.0)
+	clods.gravity = Vector2(0, 700)
+	clods.scale_amount_min = 0.05
+	clods.scale_amount_max = 0.12
+	scorch(null, ground, size * 1.1)
+	_view().camera.shake(5.0 * size, 0.35)
+
+
 ## A lobbed artillery round: glowing shell, smoke trail and a shadow on the ground under it.
 ## Call `place_round(round, pos)` every frame and `end_round(round)` on impact.
 static func artillery_round() -> Node2D:

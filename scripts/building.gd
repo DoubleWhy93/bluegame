@@ -9,7 +9,8 @@ var size := Vector2i.ONE
 var timer := 0.0
 ## +1 if units leave through the east side, -1 for west (always faces the map center).
 var exit_side := 1
-## Factories: what they build and at which tier (1-3, raised with tech points, reset on capture).
+## Factories: the one tank type this factory builds (fixed, from the level) and its tier (1-3, raised
+## with tech points, reset on capture).
 var tank_type := "battle"
 var tier := 1
 ## Factories: where new tanks drive to (world point), or null for the default spot outside the door.
@@ -18,9 +19,10 @@ var rally: Variant = null
 var damage_by := {}
 
 
-func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
+func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int, p_tank := "battle") -> void:
 	game = p_game
 	kind = p_kind
+	tank_type = p_tank
 	cell = p_cell
 	team = p_team
 	var def: Dictionary = Defs.BUILDINGS[kind]
@@ -41,6 +43,8 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
 
 
 func display_name() -> String:
+	if kind == "factory":
+		return "%s Factory" % String(Defs.TANKS[tank_type].name)
 	return String(Defs.BUILDINGS[kind].name)
 
 
@@ -158,9 +162,8 @@ func _on_depleted(attacker_team: int) -> void:
 	damage_by.clear()
 	hp = max_hp * Defs.CAPTURE_HP_FRACTION
 	timer = 0.0
-	# A captured factory starts over: tier 1, default type, no rally point.
+	# A captured factory starts over: back to tier 1, no rally point.
 	tier = 1
-	tank_type = "battle"
 	rally = null
 	Fx.explosion(game.world, aim_point(), 2.6, Team.color(team))
 	Fx.ring(game.world, global_position + Vector3.UP * 0.2, Team.color(team), maxf(size.x, size.y) * Defs.TILE)

@@ -2,7 +2,7 @@ class_name CommanderAI
 extends Node
 ## Computer commander for one team.
 ## Tank control is deliberately simple: new tanks walk to a goal building and fight whatever they meet.
-## The thinking goes into turret placement, UFO waves, fighter strikes, factory tank mixes and tech upgrades.
+## The thinking goes into turret placement, UFO waves, fighter strikes and tech upgrades.
 
 var game: Game
 var team := Team.ENEMY
@@ -39,29 +39,6 @@ func _process(delta: float) -> void:
 
 func on_tank_spawned(t: Tank) -> void:
 	assign_tank(t)
-
-
-## A factory just finished a tank: choose what it builds next, weighted by what the enemy fields.
-func on_factory_produced(f: Building) -> void:
-	var weights := {"battle": 4.5, "flame": 2.0, "siege": 2.0, "flak": 1.0}
-	if game.count_turrets(opponent()) >= 3:
-		weights.siege = 3.5
-	var their_air := game.count_units(opponent(), true)
-	var my_flak := 0
-	for u in game.units:
-		if u.team == team and u is Tank and (u as Tank).kind == "flak":
-			my_flak += 1
-	if their_air > 0 and my_flak < 2:
-		weights.flak = 4.0
-	var total := 0.0
-	for w: float in weights.values():
-		total += w
-	var r := randf() * total
-	for kind: String in weights:
-		r -= float(weights[kind])
-		if r <= 0.0:
-			f.tank_type = kind
-			return
 
 
 ## Spend tech points upgrading the factory nearest the front.

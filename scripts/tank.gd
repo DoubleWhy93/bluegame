@@ -30,6 +30,8 @@ var _repath := 0.0
 var _ai_timer := 0.0
 ## Seconds a siege tank has been standing still (it must stop before it can fire).
 var _still := 0.0
+## Set by a move order: siege tanks drive to the destination instead of stopping to shell targets on the way.
+var _move_order := false
 
 
 func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
@@ -97,11 +99,13 @@ func _in_range(e: Entity) -> bool:
 
 func move_to(p: Vector3) -> void:
 	order_target = null
+	_move_order = true
 	_set_path(Defs.world_to_cell(p))
 
 
 func attack(e: Entity) -> void:
 	order_target = e
+	_move_order = false
 	_repath = 1.0
 	_set_path(game.approach_cell(e, global_position))
 
@@ -168,8 +172,10 @@ func _update_movement(delta: float) -> void:
 
 	var move_speed := speed * (0.45 if engine_damaged() else 1.0)
 	var vel := Vector3.ZERO
-	# Siege tanks stop and dig in while they have something in range.
-	var holding := weapon == "artillery" and current_target != null
+	if not is_moving():
+		_move_order = false
+	# Siege tanks stop and dig in while they have something in range, unless ordered to move.
+	var holding := weapon == "artillery" and current_target != null and not _move_order
 	if is_moving() and not holding:
 		var to := waypoints[waypoint_index] - global_position
 		to.y = 0.0
@@ -198,7 +204,7 @@ func _update_movement(delta: float) -> void:
 
 
 func _ready_to_fire(target: Entity) -> bool:
-	if weapon == "artillery" and _still < deploy_time:
+	if weapon == "artillery" and (_move_order or _still < deploy_time):
 		return false
 	var t := target.aim_point() - global_position
 	var tolerance := 15.0 if weapon == "flame" or weapon == "flak" else 4.0

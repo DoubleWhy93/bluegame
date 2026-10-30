@@ -199,7 +199,8 @@ func _spawn_buildings() -> void:
 		var d: Dictionary = entry
 		var cell_arr: Array = d.cell
 		var b := Building.new()
-		b.setup(self, String(d.type), Vector2i(int(cell_arr[0]), int(cell_arr[1])), Team.from_string(String(d.team)))
+		b.setup(self, String(d.type), Vector2i(int(cell_arr[0]), int(cell_arr[1])), Team.from_string(String(d.team)),
+			String(d.get("tank", "battle")))
 		world.add_child(b)
 		buildings.append(b)
 		for x in b.size.x:
@@ -353,8 +354,6 @@ func spawn_tank(f: Building) -> void:
 		ai.on_tank_spawned(t)
 	else:
 		t.move_to(f.rally_point())
-	if ai != null:
-		ai.on_factory_produced(f)
 
 
 ## Raise a factory one tier with tech points. Returns false if it can't be afforded or is maxed.
@@ -366,14 +365,6 @@ func upgrade_factory(t: int, f: Building) -> bool:
 	f.tier += 1
 	Fx.ring(world, f.global_position, Team.color(t), 4.0)
 	return true
-
-
-## Switch what a factory builds; the current production restarts.
-func set_factory_type(t: int, f: Building, kind: String) -> void:
-	if f.kind != "factory" or f.team != t or f.tank_type == kind or not Defs.TANKS.has(kind):
-		return
-	f.tank_type = kind
-	f.timer = 0.0
 
 
 func tech_rate(t: int) -> float:

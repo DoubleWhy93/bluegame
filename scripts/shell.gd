@@ -54,8 +54,9 @@ static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_dama
 	s._from = from
 	s._to = point
 	var dist := from.distance_to(point)
-	s._duration = maxf(dist / (Defs.SHELL_SPEED * 0.55), 0.3)
-	s._arc = dist * 0.35
+	# Slow and high, so the round visibly hangs in the air before it comes down.
+	s._duration = maxf(0.9 + dist * 0.06, 0.6)
+	s._arc = 2.0 + dist * 0.45
 	p_game.world.add_child(s)
 	s.global_position = from
 	s._round = Fx.artillery_round()
@@ -82,7 +83,7 @@ func _process(delta: float) -> void:
 func _impact() -> void:
 	if splash > 0.0:
 		game.damage_area(team, _to, splash, damage)
-		Fx.explosion(game.world, Vector3(_to.x, 0.3, _to.z), 1.1 + splash * 0.25)
+		Fx.heavy_impact(game.world, Vector3(_to.x, 0.0, _to.z), 1.2 + splash * 0.3)
 	elif hit and is_instance_valid(target) and target.is_alive():
 		target.receive_shell(damage, pen, team, _from)
 	else:

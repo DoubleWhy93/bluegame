@@ -46,12 +46,11 @@ func _run() -> void:
 	_check(game.upgrade_factory(Team.PLAYER, fac) and fac.tier == 2, "factory upgrades to tier 2 with tech")
 	_check(is_equal_approx(float(game.tech[Team.PLAYER]), 40.0), "upgrade spends its tech cost")
 	_check(not game.upgrade_factory(Team.PLAYER, fac), "can't upgrade without enough tech")
-	game.set_factory_type(Team.PLAYER, fac, "flak")
 	game.set_rally(fac, fac.global_position + Vector3(0, 0, 12))
 	var before := game.units.size()
 	game.spawn_tank(fac)
 	var made := game.units[before] as Tank
-	_check(made.kind == "flak" and made.tier == 2, "factory builds its chosen type at its tier")
+	_check(made.kind == fac.tank_type and made.tier == 2, "factory builds its own tank type at its tier")
 	_check(made.waypoints.size() > 0 and made.waypoints[made.waypoints.size() - 1].distance_to(fac.rally) < 4.5, "new tank heads to the rally point")
 
 	# One UFO per HQ.
@@ -75,6 +74,26 @@ func _run() -> void:
 	_check(not is_instance_valid(tank) or tank.hp < tank.max_hp, "player UFO damages an enemy tank it was ordered to attack")
 	_check(ufo.is_idle() or ufo.order_target == tank, "UFO doesn't wander off to another target")
 
+	# A siege tank ordered to move drives there even with an enemy in range.
+	var siege := Tank.new()
+	siege.setup(game, Team.PLAYER, "siege", 1)
+	game.world.add_child(siege)
+	var start := hq.global_position + Vector3(8, 0, 6)
+	siege.global_position = start
+	game.units.append(siege)
+	var bait := Tank.new()
+	bait.setup(game, Team.ENEMY, "battle", 1)
+	game.world.add_child(bait)
+	bait.global_position = start + Vector3(12, 0, 0)
+	bait.process_mode = Node.PROCESS_MODE_DISABLED
+	game.units.append(bait)
+	await create_timer(1.0).timeout
+	siege.move_to(start + Vector3(0, 0, 8))
+	await create_timer(3.0).timeout
+	_check(siege.global_position.distance_to(start) > 2.0, "siege tank moves when ordered, even with an enemy in range")
+	bait.queue_free()
+	game.units.erase(bait)
+
 	# Capture goes to whoever dealt the most damage, not the last hit.
 	var mine: Building
 	for b in game.buildings:
@@ -86,8 +105,14 @@ func _run() -> void:
 	_check(mine.team == Team.PLAYER, "building goes to the side that dealt the most damage")
 	_check(mine.damage_by.is_empty(), "damage tally resets after a capture")
 
+	var kinds := {}
+	for b in game.buildings:
+		if b.kind == "factory":
+			kinds[b.tank_type] = true
+	_check(kinds.size() == Defs.TANK_ORDER.size(), "the level has a factory for every tank type")
+	var was := fac.tank_type
 	fac._on_depleted(Team.ENEMY)
-	_check(fac.tier == 1 and fac.tank_type == "battle" and fac.rally == null, "captured factory resets tier, type and rally")
+	_check(fac.tier == 1 and fac.tank_type == was and fac.rally == null, "captured factory keeps its type, resets tier and rally")
 
 	print("SMOKE TEST: %s" % ("OK" if _failures == 0 else "%d FAILED" % _failures))
 	quit(1 if _failures > 0 else 0)

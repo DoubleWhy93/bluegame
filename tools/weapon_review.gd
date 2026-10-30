@@ -111,6 +111,7 @@ func _run_duel(origin: Vector3) -> void:
 	e.face(Vector3(-1, 0, 0))
 	e.process_mode = Node.PROCESS_MODE_DISABLED
 	_game.units.append(e)
+	t.attack(tr)
 	_game.view.look_at_world(origin + Vector3(7, 0, 2))
 	_game.view.camera.locked = true
 	_game.view.camera.zoom = Vector2.ONE * IsoCamera.NATIVE

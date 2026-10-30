@@ -52,7 +52,8 @@
    "cell": [
     7,
     5
-   ]
+   ],
+   "tank": "battle"
   },
   {
    "type": "mine",
@@ -76,7 +77,8 @@
    "cell": [
     13,
     16
-   ]
+   ],
+   "tank": "siege"
   },
   {
    "type": "radar",
@@ -100,7 +102,8 @@
    "cell": [
     30,
     16
-   ]
+   ],
+   "tank": "battle"
   },
   {
    "type": "mine",
@@ -124,7 +127,8 @@
    "cell": [
     24,
     5
-   ]
+   ],
+   "tank": "siege"
   },
   {
    "type": "tech",
@@ -141,6 +145,42 @@
     29,
     21
    ]
+  },
+  {
+   "type": "factory",
+   "team": "neutral",
+   "cell": [
+    1,
+    15
+   ],
+   "tank": "flame"
+  },
+  {
+   "type": "factory",
+   "team": "neutral",
+   "cell": [
+    36,
+    6
+   ],
+   "tank": "flame"
+  },
+  {
+   "type": "factory",
+   "team": "neutral",
+   "cell": [
+    9,
+    20
+   ],
+   "tank": "flak"
+  },
+  {
+   "type": "factory",
+   "team": "neutral",
+   "cell": [
+    28,
+    1
+   ],
+   "tank": "flak"
   }
  ]
 }

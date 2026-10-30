@@ -14,6 +14,9 @@ var bounds := Rect2(0, 0, 4000, 2000)
 var target_zoom := NATIVE
 var locked := false
 var _dragging := false
+var _shake := 0.0
+var _shake_left := 0.0
+var _shake_time := 0.0
 
 
 func _ready() -> void:
@@ -21,7 +24,21 @@ func _ready() -> void:
 	make_current()
 
 
+## Brief screen shake (pixels, seconds), e.g. for heavy impacts. Strongest shake wins.
+func shake(strength: float, duration: float) -> void:
+	if strength >= _shake * (_shake_left / maxf(_shake_time, 0.001)):
+		_shake = strength
+		_shake_left = duration
+		_shake_time = duration
+
+
 func _process(delta: float) -> void:
+	if _shake_left > 0.0:
+		_shake_left = maxf(0.0, _shake_left - delta)
+		var k := _shake * _shake_left / _shake_time
+		offset = Vector2(randf_range(-k, k), randf_range(-k, k))
+	else:
+		offset = Vector2.ZERO
 	if locked:
 		return
 	# Pan at a constant real-time speed even when the game is sped up.

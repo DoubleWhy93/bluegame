@@ -19,8 +19,9 @@ Open the folder in Godot 4.7+ (Project Manager → Import → select `project.go
   damage since it last changed hands (not whoever landed the final hit), and restarts at 40% HP.
 - **Buildings:** HQ spawns UFOs · Tank Factory spawns tanks · Gold Mine earns gold · Radar earns fighter strikes ·
   Tech Center earns tech points.
-- **Factories:** click one of yours to choose what it builds and to upgrade it. Right-click the ground to set its
-  rally point (集结点), where new tanks gather.
+- **Factories:** each factory builds one tank type, shown on the sign by its door (the starting factories build
+  Battle Tanks; capture the neutral ones for the others). Click one of yours to upgrade it, and right-click the ground
+  to set its rally point (集结点), where new tanks gather.
   - Tank types: **Battle** (cannon, armour penetration), **Flame** (short-range cone that ignores armour, great
     against turrets and buildings), **Siege** (long-range lobbed shells with splash; has a minimum range and must
     stop to fire), **Flak** (rapid-fire anti-air that also chips at ground targets).

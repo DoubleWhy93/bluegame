@@ -12,6 +12,10 @@ var _smoke: CPUParticles2D
 var _fire: CPUParticles2D
 var _fire_light: PointLight2D
 var _anim := 0.0
+## Factories: a sign by the door showing the tank this factory builds.
+var _sign: PanelContainer
+var _sign_icon: SheetIcon
+var _sign_tier := -1
 
 
 func setup(p_building: Building) -> void:
@@ -27,6 +31,8 @@ func setup(p_building: Building) -> void:
 	for p: Array in m.get("lights", []):
 		var l := Fx.lamp(self, _model_to_local(p))
 		_lights.append(l)
+	if building.kind == "factory":
+		_make_sign()
 	WorldView.current.units.add_child(self)
 	position = WorldView.to_screen(building.position)
 	_anim = randf() * 10.0
@@ -43,6 +49,8 @@ func _process(delta: float) -> void:
 		return
 	if building.team != _team:
 		_update_team()
+	elif _sign != null and building.tier != _sign_tier:
+		_update_sign()
 	var m := Sheet.meta(building.kind)
 	var frames := int(m.get("frames", 1))
 	if frames > 1 and building.team != Team.NEUTRAL:
@@ -63,8 +71,39 @@ func _process(delta: float) -> void:
 		_fire = null
 
 
+func _make_sign() -> void:
+	_sign = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.055, 0.05, 0.85)
+	sb.set_corner_radius_all(4)
+	sb.set_border_width_all(2)
+	sb.set_content_margin_all(2)
+	_sign.add_theme_stylebox_override("panel", sb)
+	_sign_icon = SheetIcon.make(60)
+	_sign.add_child(_sign_icon)
+	_sign.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# On the ground by the tank door (east side), just in front of the building.
+	var corner := Vector2(float(building.size.x) * Defs.TILE * 0.5 + 0.4, float(building.size.y) * Defs.TILE * 0.5 - 0.4)
+	_sign.position = Iso.to_screen(corner, 1.4) - Vector2(32, 32)
+	_sign.light_mask = 0
+	_sign_icon.light_mask = 0
+	add_child(_sign)
+
+
+func _update_sign() -> void:
+	_sign_tier = building.tier
+	var faction := Team.ENEMY if _team == Team.ENEMY else Team.PLAYER
+	var sheet := TankView.sheet_name(faction, building.tank_type, building.tier)
+	_sign_icon.clear()
+	_sign_icon.add_layer(sheet, sheet + "_hull", "", 20)
+	_sign_icon.add_layer(sheet, sheet + "_turret", "", 20)
+	(_sign.get_theme_stylebox("panel") as StyleBoxFlat).border_color = Team.color(_team)
+
+
 func _update_team() -> void:
 	_team = building.team
+	if _sign != null:
+		_update_sign()
 	Sheet.set_variant(_sprite, building.kind, Sheet.team_variant(_team))
 	for s in _stacks:
 		s.emitting = _team != Team.NEUTRAL
