@@ -374,6 +374,7 @@ class BarOverlay:
 			return
 		for b in game.buildings:
 			_bar(b, 70.0, 7.0, Team.color(b.team), b.production_progress())
+			_damage_share(b, 70.0)
 		for t in game.turrets:
 			if t.hp < t.max_hp:
 				_bar(t, 32.0, 4.0, _hp_color(t), -1.0)
@@ -386,6 +387,26 @@ class BarOverlay:
 
 	func _hp_color(e: Entity) -> Color:
 		return Color(1.0, 0.25, 0.2).lerp(Color(0.35, 1.0, 0.4), clampf(e.hp / e.max_hp, 0.0, 1.0))
+
+	## Above a building's health bar: who has dealt it how much damage, split by side colour. The side
+	## with the bigger share captures it at 0 HP; a marker shows the halfway point.
+	func _damage_share(b: Building, w: float) -> void:
+		var total := 0.0
+		for t: int in b.damage_by:
+			total += float(b.damage_by[t])
+		if total <= 0.0:
+			return
+		var p := game.view.to_viewport(b.global_position + Vector3.UP * b.bar_height)
+		var rect := Rect2(p + Vector2(-w * 0.5, -3.5 - 8.0), Vector2(w, 4.0))
+		draw_rect(rect.grow(1.0), Color(0, 0, 0, 0.7))
+		var x := rect.position.x
+		for t: int in [Team.PLAYER, Team.ENEMY]:
+			var share := float(b.damage_by.get(t, 0.0)) / total
+			if share > 0.0:
+				draw_rect(Rect2(Vector2(x, rect.position.y), Vector2(w * share, rect.size.y)), Team.color(t))
+				x += w * share
+		var mid := rect.position.x + w * 0.5
+		draw_line(Vector2(mid, rect.position.y - 2.0), Vector2(mid, rect.end.y + 1.0), Color(1, 1, 1, 0.8), 1.0)
 
 	func _bar(e: Entity, w: float, h: float, color: Color, progress: float) -> void:
 		var p := game.view.to_viewport(e.global_position + Vector3.UP * e.bar_height)
