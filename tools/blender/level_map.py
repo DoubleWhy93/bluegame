@@ -90,25 +90,27 @@ for b in level["buildings"]:
             reserved.add((b["cell"][0] + dx, b["cell"][1] + dy))
 
 
+# Water mask per cell (river and bridge cells), blurred 3x3, so the bank can follow smooth contours.
+_WET = [[1.0 if ROWS[y][x] in "~=" else 0.0 for x in range(NX)] for y in range(NY)]
+_WET_BLUR = [[sum(_WET[yy][xx] for yy in range(max(0, y - 1), min(NY, y + 2)) for xx in range(max(0, x - 1), min(NX, x + 2)))
+              / 9.0 for x in range(NX)] for y in range(NY)]
+
+
 def water_depth(gx, gz):
-    """0 on dry ground, rising to 1 toward the middle of river cells. Banks slope inward from the river
-    cells' edges, so the water never spills into walkable cells."""
-    cx, cz = math.floor(gx / TILE), math.floor(gz / TILE)
-    if cell(cx, cz) not in ("~", "="):
-        return 0.0
-    # Distance from the point to the nearest dry cell.
-    best = 9.0
-    for dx in range(-2, 3):
-        for dz in range(-2, 3):
-            ch = cell(cx + dx, cz + dz)
-            if ch not in ("~", "=", "edge"):
-                x0, z0 = (cx + dx) * TILE, (cz + dz) * TILE
-                ddx = max(x0 - gx, 0.0, gx - (x0 + TILE))
-                ddz = max(z0 - gz, 0.0, gz - (z0 + TILE))
-                best = min(best, math.hypot(ddx, ddz))
-    # Ragged banks: the shoreline wanders a little inside the river cells.
-    best -= 0.12 + 0.12 * math.sin(gx * 1.3 + gz * 0.4) + 0.08 * math.sin(gz * 2.1 - gx * 0.7)
-    return max(0.0, min(1.0, best / 0.9))
+    """0 on dry ground, rising to 1 in the river. The blurred water mask is interpolated between cell
+    centres and thresholded, which gives smooth, curving banks; a dry cell's centre stays dry."""
+    fx, fz = gx / TILE - 0.5, gz / TILE - 0.5
+    x0 = min(max(math.floor(fx), 0), NX - 1)
+    z0 = min(max(math.floor(fz), 0), NY - 1)
+    x1, z1 = min(x0 + 1, NX - 1), min(z0 + 1, NY - 1)
+    tx, tz = min(max(fx - x0, 0.0), 1.0), min(max(fz - z0, 0.0), 1.0)
+    a = _WET_BLUR[z0][x0] * (1 - tx) + _WET_BLUR[z0][x1] * tx
+    b = _WET_BLUR[z1][x0] * (1 - tx) + _WET_BLUR[z1][x1] * tx
+    w = a * (1 - tz) + b * tz
+    # Ragged banks: the shoreline wanders a little.
+    w += 0.03 * math.sin(gx * 1.3 + gz * 0.4) + 0.02 * math.sin(gz * 2.1 - gx * 0.7)
+    t = min(max((w - 0.4) / 0.3, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
 
 
 def tex(g, set_id, kind, scale, coords):
