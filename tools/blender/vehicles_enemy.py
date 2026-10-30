@@ -1,5 +1,5 @@
-"""Enemy roster: 4 wheeled vehicle types x 3 tiers, all in the Warden's family (faceted gunmetal hulls on
-big tyres, red team stripes, bull bars, sensor masts, cargo racks).
+"""Enemy roster: 4 wheeled vehicle types x 3 tiers in the Warden's family (faceted hulls on big tyres, red
+team stripes, bull bars, sensor masts), pushed apart so each type and tier reads at a glance.
 
 Run:  blender -b --python tools/blender/vehicles_enemy.py -- <out_dir> [names...]
       e.g. blender -b --python tools/blender/vehicles_enemy.py -- assets/blender/vehicles enemy_siege_t3
@@ -7,14 +7,18 @@ Run:  blender -b --python tools/blender/vehicles_enemy.py -- <out_dir> [names...
 Writes <out_dir>/enemy_<type>_t<tier>.glb for type in battle / flame / siege / flak and tier 1..3, built
 like tank_warden.py: "Hull" (origin on the ground at the footprint centre, facing +Y), "Turret" (origin =
 rotation pivot) with child "Barrel" and its child empty "Muzzle" at the weapon tip, placeholder material
-names that sprites.py weathers. Also prints the smallest sprite frame that holds each vehicle.
+names that sprites.py weathers. Hull paint differs per type and is passed to sprites.py (see PAINT); prints
+the paint and a suggested sprite frame for each vehicle.
 
-Tiers: T1 light (~1.9 m, 6 small wheels, few details), T2 standard (~2.2 m, Warden-level), T3 heavy (~2.6 m,
-8 wheels, wider and taller, appliqué armour, skirts, light bar, more gear).
-- battle: T1 light cannon, T2 the Warden (twin autocannon + missile pod), T3 big turret with a long gun.
-- flame:  stubby turret with a flared nozzle and a pilot light; pressurised fuel tanks on the back.
-- siege:  howitzer raised 20 degrees on a rear rotating mount; stowed outrigger legs, recoil spade, shell racks.
-- flak:   twin (T3 quad) autocannons raised 40 degrees and a radar dish (T3 adds a phased-array panel).
+Tiers: T1 light (~1.8 m, small wheels, little gear), T2 standard (~2.2 m, Warden-level), T3 heavy (~2.8 m,
+8 wheels, wider and taller, skirts, appliqué armour, light bars, and a doubled weapon).
+- battle (gunmetal): ordinary wheeled cannon tank. T1 light gun, T2 the Warden turret, T3 twin long cannons.
+- flame (charcoal): squat; bright red-orange pressure bottles standing above the hull top with yellow/black
+  hazard bands; low turret with a fat stubby nozzle and a pilot light (T3 twin nozzles).
+- siege (steel blue): long, low 8-wheel chassis, outriggers deployed to ground pads, spade down; a very long
+  howitzer on a rear mount reaching far past the bow.
+- flak (light grey, black/white chequer bands): near-vertical 2 / 4 / 6 autocannons and a big phased-array
+  panel on a mast; the tallest silhouette.
 """
 import math
 import os
@@ -32,12 +36,24 @@ TYPES = ("battle", "flame", "siege", "flak")
 ALL = [f"enemy_{t}_t{n}" for t in TYPES for n in (1, 2, 3)]
 NAMES = args[1:] or ALL
 
-# Per-tier hull scale relative to the Warden (x width, y length, z height), wheel count a side, tyre radius.
+# Linear hull paint per type, for sprites.py's 4th argument.
+PAINT = {"battle": (0.05, 0.055, 0.062), "flame": (0.016, 0.016, 0.018), "siege": (0.05, 0.085, 0.14),
+         "flak": (0.27, 0.28, 0.28)}
+# Per-tier hull scale relative to the Warden (x width, y length, z height), wheels a side, tyre radius.
 TIER = {
-    1: dict(sx=0.9, sy=0.84, sz=0.9, wheels=3, tyre=0.19),
+    1: dict(sx=0.86, sy=0.8, sz=0.88, wheels=3, tyre=0.18),
     2: dict(sx=1.0, sy=1.0, sz=1.0, wheels=3, tyre=0.21),
-    3: dict(sx=1.14, sy=1.16, sz=1.1, wheels=4, tyre=0.225),
+    3: dict(sx=1.22, sy=1.3, sz=1.16, wheels=4, tyre=0.24),
 }
+
+
+def dims(kind, tier):
+    d = dict(TIER[tier])
+    if kind == "siege":  # long and low, always eight wheels
+        d.update(sy=d["sy"] * 1.15, sz=d["sz"] * 0.85, wheels=4, tyre=d["tyre"] * 0.92)
+    elif kind == "flame":  # squat and broad
+        d.update(sx=d["sx"] * 1.06, sz=d["sz"] * 0.9)
+    return d
 
 
 def mats():
@@ -48,10 +64,12 @@ def mats():
         metal=c.material("Metal", (0.2, 0.2, 0.2), 0.9, 0.45),
         rubber=c.material("Rubber", (0.05, 0.05, 0.05), 0.0, 0.9),
         light=c.material("Light", (1.0, 0.95, 0.8), 0.0, 0.3, emission=(1.0, 0.95, 0.8)),
-        flame=c.material("Light", (1.0, 0.95, 0.8), 0.0, 0.3, emission=(1.0, 0.95, 0.8)),
         team=c.material("TeamMark", (0.75, 0.12, 0.08), 0.2, 0.5),
         dark=c.material("InsigniaDark", (0.05, 0.05, 0.05), 0.0, 0.7),
-        bone=c.material("Insignia", (0.6, 0.6, 0.53), 0.0, 0.6),
+        white=c.material("Insignia", (0.6, 0.6, 0.53), 0.0, 0.6),
+        hazard=c.material("Hazard", (0.8, 0.6, 0.05), 0.0, 0.6),
+        hazred=c.material("HazardRed", (0.7, 0.1, 0.05), 0.0, 0.6),
+        fuel=c.material("FuelTank", (0.9, 0.35, 0.08), 0.0, 0.5),
         canvas=c.material("Canvas", (0.36, 0.34, 0.24), 0.0, 0.95),
         wood=c.material("Wood", (0.35, 0.25, 0.15), 0.0, 0.85),
     )
@@ -66,20 +84,39 @@ def join_at(parts, name, origin=(0, 0, 0)):
     return ob
 
 
-def stripes(parts, M, name, n, size, start, step, rot=(0, 35, 0), mats_=("bone", "dark")):
-    """Diagonal hazard stripes (bone white / black) along a line."""
+def stripes(parts, M, name, n, size, start, step, rot=(0, 35, 0), pair=("hazard", "dark")):
+    """Diagonal hazard stripes (yellow or red / black) along a line."""
     for i in range(n):
         loc = tuple(s + d * i for s, d in zip(start, step))
-        parts.append(c.box(f"{name}{i}", size, loc, M[mats_[i % 2]], bevel=0.0, rot=rot))
+        parts.append(c.box(f"{name}{i}", size, loc, M[pair[i % 2]], bevel=0.0, rot=rot))
+
+
+def strut(name, a, b, r, mat, segments=8):
+    """Round bar from point a to point b."""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    ob = c.cylinder(name, r, d.length, (a + b) / 2, mat, segments=segments, bevel=0.0)
+    ob.rotation_mode = "QUATERNION"
+    ob.rotation_quaternion = d.to_track_quat("Z", "Y")
+    return ob
+
+
+def band_z(parts, M, name, x, y, z, radius, height, n=10, pair=("hazard", "dark")):
+    """Ring of alternating tiles round a vertical cylinder."""
+    for i in range(n):
+        a = 360.0 * i / n
+        ar = math.radians(a)
+        parts.append(c.box(f"{name}{i}", (2 * math.pi * radius / n * 1.06, 0.012, height),
+                           (x + radius * math.cos(ar), y + radius * math.sin(ar), z), M[pair[i % 2]], bevel=0.0,
+                           rot=(0, 0, a + 90)))
 
 
 # --- Hull ------------------------------------------------------------------------------------------
 
 
 def hull(M, tier, kind):
-    T = TIER[tier]
-    sx, sy, sz = T["sx"], T["sy"], T["sz"]
-    r = T["tyre"]
+    D = dims(kind, tier)
+    sx, sy, sz, r = D["sx"], D["sy"], D["sz"], D["tyre"]
     h = []
     # Lower body between the wheels, faceted upper hull with sloped sides (the Warden's shape).
     h.append(c.profile_x("LowerBody", [(y * sy, z * sz) for y, z in (
@@ -90,10 +127,11 @@ def hull(M, tier, kind):
         (-0.56, -0.7))], 0.5 * sz, 0.24 * sz, M["paint"], top_scale=0.82, bevel=0.012))
     deck = 0.74 * sz
     wx = 0.56 * sx + (0.03 if tier == 3 else 0.0)
-    ys = (-0.66, -0.06, 0.6) if T["wheels"] == 3 else (-0.78, -0.27, 0.24, 0.75)
+    n = D["wheels"]
+    ys = (-0.66, -0.06, 0.6) if n == 3 else tuple(-0.78 + i * 1.52 / 3 for i in range(4))
     for side in (-1, 1):
         for i, y in enumerate(ys):
-            y *= sy if T["wheels"] == 3 else 1.0
+            y *= sy
             h.append(c.cylinder(f"Tyre{side}{i}", r, 0.17 * sx, (wx * side, y, r), M["rubber"], axis="X", segments=22))
             h.append(c.cylinder(f"Rim{side}{i}", r * 0.52, 0.18 * sx, (wx * side, y, r), M["metal"], axis="X",
                                 segments=8))
@@ -103,26 +141,26 @@ def hull(M, tier, kind):
                                (wx * side, y + math.cos(a) * r * 0.975, r + math.sin(a) * r * 0.975), M["rubber"],
                                bevel=0.0, rot=(-math.degrees(a), 0, 0)))
             if tier < 3:
-                h.append(c.box(f"Fender{side}{i}", (0.22 * sx, 0.5 * sy, 0.025), (wx * side + 0.02 * side, y,
-                                                                                 r * 2 + 0.05), M["paint"],
-                               bevel=0.005))
+                h.append(c.box(f"Fender{side}{i}", (0.22 * sx, 2.3 * r, 0.025),
+                               (wx * side + 0.02 * side, y, r * 2 + 0.05), M["paint"], bevel=0.005))
         # Red side stripe on the sloped hull side and a vision slit.
-        h.append(c.box(f"SideStripe{side}", (0.012, 0.9 * sy, 0.05 * sz), (0.5 * sx * side, 0.0, 0.6 * sz),
+        h.append(c.box(f"SideStripe{side}", (0.012, 0.9 * sy, 0.06 * sz), (0.5 * sx * side, 0.0, 0.6 * sz),
                        M["team"], bevel=0.0, rot=(0, 18 * side, 0)))
         h.append(c.box(f"Vision{side}", (0.012, 0.12, 0.03), (0.49 * sx * side, 0.55 * sy, 0.66 * sz), M["dark"],
                        bevel=0.0, rot=(0, 18 * side, 0)))
         if tier == 3:
             # Heavy: armoured skirts over the wheels and appliqué plates on the hull sides.
-            h.append(c.box(f"Skirt{side}", (0.03, 1.95, 0.22), ((wx + 0.12) * side, 0.0, 0.43), M["paint"],
+            skirt_len = 2.0 * 0.82 * sy
+            h.append(c.box(f"Skirt{side}", (0.035, skirt_len, 0.24), ((wx + 0.12) * side, -0.02, 0.48), M["paint"],
                            bevel=0.008))
-            for k, y in enumerate((-0.6, 0.0, 0.6)):
-                h.append(c.box(f"SkirtBolt{side}{k}", (0.035, 0.36, 0.03), ((wx + 0.13) * side, y, 0.5), M["metal"],
-                               bevel=0.0))
-            h.append(c.box(f"Applique{side}", (0.04, 0.7, 0.16), (0.58 * sx * side, -0.35, 0.66), M["patch"],
-                           bevel=0.006, rot=(0, 18 * side, 0)))
-            h.append(c.box(f"SkirtStripe{side}", (0.012, 0.6, 0.06), ((wx + 0.137) * side, 0.55, 0.43), M["team"],
-                           bevel=0.0))
-    # Front: bull bar, headlights in cages, winch (T2+).
+            for k in range(4):
+                h.append(c.box(f"SkirtBolt{side}{k}", (0.04, 0.3, 0.03),
+                               ((wx + 0.14) * side, (-0.6 + k * 0.4) * sy, 0.56), M["metal"], bevel=0.0))
+            h.append(c.box(f"SkirtStripe{side}", (0.012, skirt_len * 0.8, 0.07), ((wx + 0.14) * side, -0.02, 0.44),
+                           M["team"], bevel=0.0))
+            h.append(c.box(f"Applique{side}", (0.05, 0.9 * sy, 0.17), (0.57 * sx * side, -0.1, 0.66 * sz),
+                           M["patch"], bevel=0.006, rot=(0, 18 * side, 0)))
+    # Front: bull bar with hazard chevrons, headlights in cages, winch (T2+).
     fy = 0.98 * sy
     for side in (-1, 1):
         h.append(c.box(f"BullPost{side}", (0.05, 0.05, 0.32 * sz), (0.32 * sx * side, fy + 0.06, 0.38 * sz),
@@ -131,130 +169,161 @@ def hull(M, tier, kind):
                             segments=12))
         h.append(c.box(f"LightCage{side}", (0.11, 0.02, 0.11), (0.4 * sx * side, fy + 0.04, 0.6 * sz), M["metal"],
                        bevel=0.002))
-    h.append(c.box("BullBar", (0.8 * sx, 0.05, 0.05), (0, fy + 0.08, 0.52 * sz), M["metal"], bevel=0.008))
+    h.append(c.box("BullBar", (0.8 * sx, 0.05, 0.06), (0, fy + 0.08, 0.52 * sz), M["metal"], bevel=0.008))
+    stripes(h, M, "BarHaz", 8, (0.06, 0.012, 0.07), (-0.35 * sx, fy + 0.108, 0.52 * sz), (0.1 * sx, 0, 0),
+            pair=("hazred", "dark"))
     h.append(c.box("BullBarLow", (0.8 * sx, 0.05, 0.05), (0, fy + 0.08, 0.32 * sz), M["metal"], bevel=0.008))
     if tier >= 2:
         h.append(c.cylinder("Winch", 0.06, 0.4, (0, fy, 0.42 * sz), M["rust"], axis="X", segments=14))
     if tier == 3:
-        # Front glacis armour and a red chevron, extra driving lights on the bull bar.
-        h.append(c.box("GlacisPlate", (0.62, 0.04, 0.2), (0, 0.98 * sy - 0.12, 0.66 * sz), M["patch"], bevel=0.006,
+        h.append(c.box("GlacisPlate", (0.7 * sx, 0.05, 0.22), (0, fy - 0.14, 0.66 * sz), M["patch"], bevel=0.006,
                        rot=(-50, 0, 0)))
-        h.append(c.box("GlacisStripe", (0.62, 0.012, 0.05), (0, 0.98 * sy - 0.095, 0.69 * sz), M["team"], bevel=0.0,
+        h.append(c.box("GlacisStripe", (0.7 * sx, 0.012, 0.06), (0, fy - 0.11, 0.69 * sz), M["team"], bevel=0.0,
                        rot=(-50, 0, 0)))
-        for side in (-1, 1):
-            h.append(c.cylinder(f"DriveLight{side}", 0.035, 0.04, (0.18 * side, fy + 0.11, 0.58 * sz), M["light"],
-                                axis="Y", segments=12))
-    # Driver hatch on the deck, engine louvres at the back (unless something sits there).
-    h.append(c.box("DriverHatch", (0.3, 0.22, 0.025), (0, 0.6 * sy, deck + 0.005), M["patch"], bevel=0.005))
-    if kind in ("battle", "flak"):
-        for i in range(4 if tier > 1 else 3):
-            h.append(c.box(f"Louvre{i}", (0.5 * sx, 0.04, 0.02), (0, (-0.52 - i * 0.08) * sy, deck + 0.005),
-                           M["metal"], bevel=0.003, rot=(20, 0, 0)))
+        for k in range(4):
+            h.append(c.cylinder(f"DriveLight{k}", 0.035, 0.04, ((-0.27 + k * 0.18) * sx, fy + 0.115, 0.62 * sz),
+                                M["light"], axis="Y", segments=12))
+    h.append(c.box("DriverHatch", (0.3, 0.22, 0.025), (0, 0.62 * sy, deck + 0.005), M["patch"], bevel=0.005))
     if tier >= 2:
         h.append(c.box("PatchPlate", (0.012, 0.3, 0.16), (-0.53 * sx, -0.4 * sy, 0.62 * sz), M["rust"], bevel=0.002,
                        rot=(0, -18, 0)))
-    # Rear gear by type.
-    ry = -0.98 * sy
-    if kind in ("battle", "flak"):
-        if tier == 1:
-            h.append(c.box("Jerry", (0.12, 0.07, 0.17), (0.25, ry - 0.04, 0.45 * sz), M["rust"], bevel=0.01))
-        else:
-            h.append(c.box("RackFloor", (0.9 * sx, 0.3, 0.025), (0, ry - 0.12, 0.5 * sz), M["metal"], bevel=0.003))
-            for side in (-1, 1):
-                h.append(c.box(f"RackPost{side}", (0.025, 0.025, 0.2), (0.44 * sx * side, ry - 0.26, 0.6 * sz),
-                               M["metal"], bevel=0.0))
-            h.append(c.box("RackRail", (0.9 * sx, 0.025, 0.025), (0, ry - 0.26, 0.7 * sz), M["metal"], bevel=0.0))
-            h.append(c.box("Crate", (0.3, 0.22, 0.18), (-0.22 * sx, ry - 0.12, 0.6 * sz), M["wood"], bevel=0.01))
-            h.append(c.box("Tarp", (0.34, 0.24, 0.14), (0.2 * sx, ry - 0.12, 0.58 * sz), M["canvas"], bevel=0.04))
-            if tier == 3:
-                h.append(c.cylinder("SpareTyre", r, 0.16, (0, ry - 0.08, 0.62), M["rubber"], axis="Y",
-                                    segments=22))
-                h.append(c.cylinder("SpareRim", r * 0.5, 0.17, (0, ry - 0.08, 0.62), M["metal"], axis="Y",
-                                    segments=8))
-    if kind == "flak":
-        # Ammo bins and a generator on the deck behind the mount.
-        h.append(c.box("Generator", (0.3 * sx, 0.26, 0.2), (-0.22 * sx, -0.55 * sy, deck + 0.1), M["paint"],
-                       bevel=0.012))
-        h.append(c.box("AmmoBin", (0.22, 0.2, 0.16), (0.24 * sx, -0.58 * sy, deck + 0.08), M["metal"], bevel=0.01))
-    if kind == "flame":
-        flame_tanks(h, M, tier, sx, sy, deck)
-    if kind == "siege":
-        siege_gear(h, M, tier, sx, sy, sz, deck, r, wx)
+    {"battle": battle_hull, "flame": flame_hull, "siege": siege_hull, "flak": flak_hull}[kind](
+        h, M, tier, sx, sy, sz, deck, r, wx)
     return join_at(h, "Hull"), deck
 
 
-def flame_tanks(h, M, tier, sx, sy, deck):
-    """Pressurised fuel tanks lying along the back deck, with hazard bands, a frame and feed pipes."""
-    n = {1: 1, 2: 2, 3: 3}[tier]
-    rad = {1: 0.2, 2: 0.17, 3: 0.17}[tier]
-    length = 0.95 * sy
-    yc = -0.45 * sy
-    xs = [0.0] if n == 1 else ([-0.2 * sx, 0.2 * sx] if n == 2 else [-0.36 * sx, 0.0, 0.36 * sx])
-    for k, x in enumerate(xs):
-        z = deck + rad + 0.04 + (0.06 if n == 3 and k == 1 else 0.0)
-        h.append(c.cylinder(f"Tank{k}", rad, length, (x, yc, z), M["rust"] if k == 2 else M["metal"], axis="Y",
-                            segments=20))
-        for e in (-1, 1):
-            h.append(c.cylinder(f"TankEnd{k}{e}", rad, 0.08, (x, yc + e * (length / 2 + 0.04), z), M["metal"],
-                                axis="Y", segments=20, radius_top=rad * 0.55 if e > 0 else rad,
-                                rot=(0, 0, 0) if e > 0 else (0, 0, 180)))
-        # Bone / black hazard bands round the tank ends and a red ring in the middle.
-        for bnd, yy in enumerate((yc + 0.3 * sy, yc - 0.3 * sy)):
-            for i in range(10):
-                a = 360.0 * i / 10
-                ar = math.radians(a)
-                h.append(c.box(f"TankHaz{k}{bnd}{i}", (2 * math.pi * rad / 10 * 1.08, 0.08, 0.012),
-                               (x + (rad + 0.004) * math.cos(ar), yy, z + (rad + 0.004) * math.sin(ar)),
-                               M["bone"] if i % 2 == 0 else M["dark"], bevel=0.0, rot=(0, 90 - a, 0)))
-        h.append(c.cylinder(f"TankRing{k}", rad + 0.012, 0.05, (x, yc, z), M["team"], axis="Y", segments=20))
-        h.append(c.cylinder(f"Valve{k}", 0.03, 0.08, (x, yc + length / 2 - 0.1, z + rad + 0.03), M["metal"],
-                            segments=8))
-        h.append(c.box(f"Gauge{k}", (0.05, 0.02, 0.05), (x + 0.06, yc + length / 2 - 0.1, z + rad + 0.04), M["bone"],
-                       bevel=0.0))
-    # Cradle straps.
-    for yy in (yc - 0.32 * sy, yc + 0.32 * sy):
-        h.append(c.box(f"Strap{yy:.2f}", (0.95 * sx if n > 1 else 0.5, 0.05, 0.03), (0, yy, deck + 0.02), M["metal"],
-                       bevel=0.0))
-    # Feed hose to the turret.
-    h.append(c.cylinder("FeedHose", 0.035, 0.4, (0.0, yc + length / 2 + 0.15, deck + 0.08), M["rubber"], axis="Y",
-                        segments=10))
+def louvres(h, M, tier, sx, sy, deck, y0=-0.52):
+    for i in range(4 if tier > 1 else 3):
+        h.append(c.box(f"Louvre{i}", (0.5 * sx, 0.04, 0.02), (0, (y0 - i * 0.08) * sy, deck + 0.005), M["metal"],
+                       bevel=0.003, rot=(20, 0, 0)))
 
 
-def siege_gear(h, M, tier, sx, sy, sz, deck, r, wx):
-    """Stowed outrigger legs on the hull corners, a raised recoil spade at the back and shell racks."""
+def cargo_rack(h, M, tier, sx, sy, sz, r):
     ry = -0.98 * sy
-    corners = [(-1, 1), (1, 1), (-1, -1), (1, -1)] if tier > 1 else [(-1, -1), (1, -1)]
-    for sxn, syn in corners:
-        y = (0.5 if syn > 0 else -0.78) * sy
-        x = (wx + 0.13) * sxn
-        h.append(c.box(f"OutBase{sxn}{syn}", (0.1, 0.16, 0.12), ((0.5 * sx + 0.04) * sxn, y, 0.62 * sz), M["metal"],
-                       bevel=0.008))
-        h.append(c.box(f"OutArm{sxn}{syn}", (0.07, 0.07, 0.42 * sz), (x, y, 0.42 * sz), M["paint"], bevel=0.006,
-                       rot=(0, -12 * sxn, 0)))
-        h.append(c.cylinder(f"OutRam{sxn}{syn}", 0.022, 0.3, (x + 0.02 * sxn, y + 0.06, 0.45 * sz), M["metal"],
-                            segments=8, rot=(0, -12 * sxn, 0)))
-        h.append(c.cylinder(f"OutPad{sxn}{syn}", 0.09, 0.04, (x + 0.04 * sxn, y, 0.2 * sz), M["metal"], segments=14))
-        h.append(c.box(f"OutStripe{sxn}{syn}", (0.075, 0.075, 0.06), (x - 0.005 * sxn, y, 0.58 * sz), M["team"],
-                       bevel=0.0, rot=(0, -12 * sxn, 0)))
-    # Recoil spade folded up against the rear plate, with bone / black hazard stripes.
-    h.append(c.box("Spade", (0.8 * sx, 0.05, 0.32 * sz), (0, ry - 0.06, 0.48 * sz), M["paint"], bevel=0.008,
-                   rot=(-10, 0, 0)))
-    stripes(h, M, "SpadeHaz", 7, (0.07, 0.012, 0.3 * sz), (-0.3 * sx, ry - 0.09, 0.48 * sz), (0.1 * sx, 0, 0),
-            rot=(-10, 35, 0))
+    if tier == 1:
+        h.append(c.box("Jerry", (0.12, 0.07, 0.17), (0.25, ry - 0.04, 0.45 * sz), M["rust"], bevel=0.01))
+        return
+    h.append(c.box("RackFloor", (0.9 * sx, 0.3, 0.025), (0, ry - 0.12, 0.5 * sz), M["metal"], bevel=0.003))
     for side in (-1, 1):
-        h.append(c.cylinder(f"SpadeRam{side}", 0.025, 0.36 * sz, (0.3 * sx * side, ry - 0.02, 0.5 * sz), M["metal"],
-                            segments=8))
-    # Shell racks along the hull sides (rows of standing rounds).
+        h.append(c.box(f"RackPost{side}", (0.025, 0.025, 0.2), (0.44 * sx * side, ry - 0.26, 0.6 * sz), M["metal"],
+                       bevel=0.0))
+    h.append(c.box("RackRail", (0.9 * sx, 0.025, 0.025), (0, ry - 0.26, 0.7 * sz), M["metal"], bevel=0.0))
+    h.append(c.box("Crate", (0.3, 0.22, 0.18), (-0.22 * sx, ry - 0.12, 0.6 * sz), M["wood"], bevel=0.01))
+    h.append(c.box("Tarp", (0.34, 0.24, 0.14), (0.2 * sx, ry - 0.12, 0.58 * sz), M["canvas"], bevel=0.04))
+    if tier == 3:
+        h.append(c.cylinder("SpareTyre", r, 0.16, (0, ry - 0.08, 0.66), M["rubber"], axis="Y", segments=22))
+        h.append(c.cylinder("SpareRim", r * 0.5, 0.17, (0, ry - 0.08, 0.66), M["metal"], axis="Y", segments=8))
+
+
+def battle_hull(h, M, tier, sx, sy, sz, deck, r, wx):
+    louvres(h, M, tier, sx, sy, deck)
+    cargo_rack(h, M, tier, sx, sy, sz, r)
+    if tier == 3:
+        # Roof light bar over the cab and a tall whip antenna.
+        h.append(c.box("CabBar", (0.6 * sx, 0.04, 0.035), (0, 0.78 * sy, deck + 0.06), M["metal"], bevel=0.0))
+        for k in range(4):
+            h.append(c.cylinder(f"CabLight{k}", 0.025, 0.035, ((-0.22 + k * 0.147) * sx, 0.8 * sy, deck + 0.06),
+                                M["light"], axis="Y", segments=10))
+
+
+def flame_hull(h, M, tier, sx, sy, sz, deck, r, wx):
+    """Bright pressure bottles standing up behind the turret, in a cage, with hazard bands and gauges."""
+    rad, height = {1: (0.15, 0.5), 2: (0.16, 0.62), 3: (0.18, 0.78)}[tier]
+    if tier == 1:
+        spots = [(-0.17, -0.55), (0.17, -0.55)]
+    elif tier == 2:
+        spots = [(-0.34, -0.5), (0.0, -0.55), (0.34, -0.5)]
+    else:
+        spots = [(-0.4, -0.35), (0.0, -0.4), (0.4, -0.35), (-0.22, -0.8), (0.22, -0.8)]
+    for k, (x, y) in enumerate(spots):
+        x *= sx
+        y *= sy
+        z0 = deck
+        h.append(c.cylinder(f"Bottle{k}", rad, height, (x, y, z0 + height / 2), M["fuel"], segments=20))
+        h.append(c.cylinder(f"BottleTop{k}", rad, 0.1, (x, y, z0 + height + 0.05), M["fuel"], segments=20,
+                            radius_top=rad * 0.45))
+        h.append(c.cylinder(f"Valve{k}", 0.03, 0.08, (x, y, z0 + height + 0.13), M["metal"], segments=8))
+        band_z(h, M, f"BotHaz{k}", x, y, z0 + height * 0.62, rad + 0.006, 0.09)
+        band_z(h, M, f"BotTeam{k}", x, y, z0 + height * 0.3, rad + 0.006, 0.05, n=8, pair=("team", "team"))
+        h.append(c.box(f"Gauge{k}", (0.06, 0.012, 0.06), (x, y + rad + 0.008, z0 + height * 0.85), M["white"],
+                       bevel=0.0))
+    # Cage frame round the bottles and feed pipes forward to the turret.
+    top = deck + height + 0.02
+    ys = [y * sy for _, y in spots]
+    y_lo, y_hi = min(ys) - rad - 0.05, max(ys) + rad + 0.05
+    xw = max(abs(x) for x, _ in spots) * sx + rad + 0.05
+    for xs in (-xw, xw):
+        for yy in (y_lo, y_hi):
+            h.append(c.box(f"CagePost{xs:.2f}{yy:.2f}", (0.03, 0.03, height), (xs, yy, deck + height / 2), M["metal"],
+                           bevel=0.0))
+        h.append(c.box(f"CageRail{xs:.2f}", (0.03, y_hi - y_lo, 0.03), (xs, (y_lo + y_hi) / 2, top - 0.15),
+                       M["metal"], bevel=0.0))
+    h.append(c.box("CageFront", (2 * xw, 0.03, 0.03), (0, y_hi, top - 0.15), M["metal"], bevel=0.0))
+    for k in (-1, 1):
+        h.append(strut(f"FeedPipe{k}", (0.12 * k * sx, y_hi, deck + 0.12), (0.1 * k * sx, 0.2 * sy, deck + 0.06),
+                       0.03, M["rubber"]))
+    if tier == 3:
+        cargo_rack(h, M, 1, sx, sy, sz, r)
+
+
+def siege_hull(h, M, tier, sx, sy, sz, deck, r, wx):
+    """Outriggers deployed to ground pads, recoil spade down, shell racks along the deck."""
+    ry = -0.98 * sy
+    reach = {1: 0.42, 2: 0.5, 3: 0.6}[tier]
+    corners = [(0.5, 1), (-0.72, 1)] if tier < 3 else [(0.62, 1), (-0.05, 1), (-0.74, 1)]
+    for yf, _ in corners:
+        for side in (-1, 1):
+            y = yf * sy
+            top = (0.5 * sx * side, y, 0.58 * sz)
+            foot = ((wx + reach) * side, y + 0.06 * (1 if yf > 0 else -1), 0.07)
+            h.append(c.box(f"OutBox{side}{yf}", (0.14, 0.18, 0.14), (top[0] + 0.03 * side, y, top[2]), M["metal"],
+                           bevel=0.008))
+            h.append(strut(f"OutLeg{side}{yf}", top, foot, 0.045, M["paint"]))
+            mid = tuple(a + (b - a) * 0.45 for a, b in zip(top, foot))
+            h.append(strut(f"OutLegHaz{side}{yf}", mid, tuple(a + (b - a) * 0.7 for a, b in zip(top, foot)), 0.05,
+                           M["hazred"]))
+            h.append(strut(f"OutRam{side}{yf}", (0.45 * sx * side, y, 0.75 * sz), mid, 0.022, M["metal"]))
+            h.append(c.cylinder(f"OutPad{side}{yf}", 0.11, 0.05, (foot[0], foot[1], 0.03), M["metal"], segments=14))
+    # Recoil spade lowered to the ground behind the hull, red / black striped.
+    h.append(c.box("Spade", (0.85 * sx, 0.05, 0.36 * sz), (0, ry - 0.2, 0.18 * sz), M["paint"], bevel=0.008,
+                   rot=(35, 0, 0)))
+    stripes(h, M, "SpadeHaz", 7, (0.07, 0.012, 0.32 * sz), (-0.3 * sx, ry - 0.225, 0.19 * sz), (0.1 * sx, 0, 0),
+            rot=(35, 35, 0), pair=("hazred", "dark"))
+    for side in (-1, 1):
+        h.append(strut(f"SpadeArm{side}", (0.36 * sx * side, ry + 0.02, 0.45 * sz),
+                       (0.36 * sx * side, ry - 0.28, 0.05), 0.03, M["metal"]))
+    # Shell racks along the deck sides, in front of the mount.
     nshell = {1: 4, 2: 6, 3: 8}[tier]
     for side in (-1, 1):
-        h.append(c.box(f"ShellRack{side}", (0.12, 0.08 * nshell + 0.04, 0.03), (0.42 * sx * side, 0.05 * sy,
-                                                                               deck + 0.015), M["metal"], bevel=0.0))
+        x = 0.4 * sx * side
+        y0 = 0.15 * sy
+        h.append(c.box(f"ShellRack{side}", (0.12, 0.08 * nshell + 0.04, 0.03), (x, y0, deck + 0.015), M["metal"],
+                       bevel=0.0))
         for i in range(nshell):
-            y = 0.05 * sy - 0.04 * nshell + 0.02 + i * 0.08
-            h.append(c.cylinder(f"Shell{side}{i}", 0.03, 0.16, (0.42 * sx * side, y, deck + 0.11), M["patch"],
-                                segments=10))
-            h.append(c.cylinder(f"ShellTip{side}{i}", 0.03, 0.05, (0.42 * sx * side, y, deck + 0.215), M["dark"],
-                                segments=10, radius_top=0.01))
+            y = y0 - 0.04 * nshell + 0.06 + i * 0.08
+            h.append(c.cylinder(f"Shell{side}{i}", 0.03, 0.16, (x, y, deck + 0.11), M["patch"], segments=10))
+            h.append(c.cylinder(f"ShellTip{side}{i}", 0.03, 0.05, (x, y, deck + 0.215), M["hazred"], segments=10,
+                                radius_top=0.01))
+    # Barrel travel rest on the bow.
+    h.append(c.box("TravelRest", (0.2, 0.06, 0.24 * sz), (0, 0.8 * sy, deck + 0.12 * sz), M["metal"], bevel=0.008))
+
+
+def flak_hull(h, M, tier, sx, sy, sz, deck, r, wx):
+    louvres(h, M, tier, sx, sy, deck, y0=-0.62)
+    # Black / white AA chequer bands on the hull sides.
+    cols = {1: 8, 2: 10, 3: 12}[tier]
+    for side in (-1, 1):
+        for row in range(2):
+            for i in range(cols):
+                y = (-0.75 + 1.5 * (i + 0.5) / cols) * sy
+                mat = M["white"] if (i + row) % 2 == 0 else M["dark"]
+                h.append(c.box(f"Cheq{side}{row}{i}", (0.012, 1.5 * sy / cols, 0.07 * sz),
+                               ((0.535 - row * 0.025) * sx * side, y, (0.555 + row * 0.07) * sz), mat, bevel=0.0,
+                               rot=(0, 18 * side, 0)))
+    h.append(c.box("Generator", (0.3 * sx, 0.26, 0.2), (-0.24 * sx, -0.55 * sy, deck + 0.1), M["paint"],
+                   bevel=0.012))
+    h.append(c.box("AmmoBin", (0.22, 0.2, 0.16), (0.24 * sx, -0.58 * sy, deck + 0.08), M["metal"], bevel=0.01))
+    cargo_rack(h, M, tier, sx, sy, sz, r)
 
 
 # --- Turrets -----------------------------------------------------------------------------------------
@@ -277,15 +346,15 @@ def sensor_mast(t, M, x, y, height, top):
 def battle_turret(M, tier):
     t, b = [], []
     if tier == 1:
-        t.append(turret_body(M, "TurretBody", 0.27, 0.3, 0.32, 0.22))
-        t.append(c.box("Mantlet", (0.2, 0.08, 0.11), (0, 0.33, 0.11), M["paint"], bevel=0.012))
-        t.append(c.box("Hatch", (0.16, 0.14, 0.02), (-0.04, -0.1, 0.225), M["patch"], bevel=0.004))
-        t.append(c.box("TurretStripe", (0.46, 0.012, 0.045), (0, -0.305, 0.11), M["team"], bevel=0.0))
-        t.append(c.box("Antenna", (0.01, 0.01, 0.4), (-0.17, -0.2, 0.42), M["metal"], bevel=0.0))
+        t.append(turret_body(M, "TurretBody", 0.26, 0.28, 0.3, 0.21))
+        t.append(c.box("Mantlet", (0.2, 0.08, 0.11), (0, 0.31, 0.1), M["paint"], bevel=0.012))
+        t.append(c.box("Hatch", (0.16, 0.14, 0.02), (-0.04, -0.1, 0.215), M["patch"], bevel=0.004))
+        t.append(c.box("TurretStripe", (0.44, 0.012, 0.05), (0, -0.285, 0.1), M["team"], bevel=0.0))
+        t.append(c.box("Antenna", (0.01, 0.01, 0.4), (-0.16, -0.18, 0.41), M["metal"], bevel=0.0))
         b.append(c.cylinder("Sleeve", 0.04, 0.16, (0, 0.08, 0), M["metal"], axis="Y", segments=12))
-        b.append(c.cylinder("Tube", 0.026, 0.82, (0, 0.47, 0), M["metal"], axis="Y", segments=12))
-        b.append(c.cylinder("Flash", 0.036, 0.08, (0, 0.88, 0), M["metal"], axis="Y", segments=10))
-        return t, b, (0, 0.36, 0.11), 0, 0.92
+        b.append(c.cylinder("Tube", 0.026, 0.72, (0, 0.42, 0), M["metal"], axis="Y", segments=12))
+        b.append(c.cylinder("Flash", 0.036, 0.08, (0, 0.78, 0), M["metal"], axis="Y", segments=10))
+        return t, b, (0, 0.34, 0.1), 0, 0.82
     if tier == 2:
         # The Warden's turret.
         t.append(c.poly_z("TurretBody", [(-0.3, -0.36), (0.3, -0.36), (0.36, 0.12), (0.14, 0.4), (-0.14, 0.4),
@@ -310,176 +379,191 @@ def battle_turret(M, tier):
                                 segments=12))
         b.append(c.box("Yoke", (0.2, 0.06, 0.05), (0, 0.4, 0), M["metal"], bevel=0.006))
         return t, b, (0, 0.45, 0.13), 0, 1.15
-    # Heavy: wide faceted turret with a bustle, smoke launchers, light bar, one long braked gun.
-    t.append(turret_body(M, "TurretBody", 0.46, 0.44, 0.5, 0.32, top=0.76))
-    t.append(c.box("Bustle", (0.6, 0.3, 0.22), (0, -0.56, 0.14), M["paint"], bevel=0.015))
-    t.append(c.box("BustleRack", (0.66, 0.34, 0.02), (0, -0.58, 0.26), M["metal"], bevel=0.0))
-    t.append(c.box("Stowage", (0.26, 0.2, 0.12), (0.14, -0.6, 0.33), M["canvas"], bevel=0.03))
-    t.append(c.box("Mantlet", (0.42, 0.12, 0.2), (0, 0.5, 0.15), M["paint"], bevel=0.02))
+    # Heavy: big faceted turret with a bustle, cheek armour, smoke launchers, light bar and TWIN long cannons.
+    t.append(turret_body(M, "TurretBody", 0.52, 0.48, 0.52, 0.34, top=0.76))
+    t.append(c.box("Bustle", (0.7, 0.32, 0.24), (0, -0.62, 0.15), M["paint"], bevel=0.015))
+    t.append(c.box("BustleRack", (0.76, 0.36, 0.02), (0, -0.64, 0.28), M["metal"], bevel=0.0))
+    t.append(c.box("Stowage", (0.3, 0.22, 0.13), (0.16, -0.66, 0.35), M["canvas"], bevel=0.03))
+    t.append(c.box("Mantlet", (0.56, 0.12, 0.22), (0, 0.52, 0.16), M["paint"], bevel=0.02))
     for side in (-1, 1):
-        t.append(c.box(f"CheekArmour{side}", (0.05, 0.4, 0.2), (0.43 * side, 0.12, 0.13), M["patch"], bevel=0.008,
+        t.append(c.box(f"CheekArmour{side}", (0.06, 0.46, 0.22), (0.48 * side, 0.14, 0.14), M["patch"], bevel=0.008,
                        rot=(0, 0, -22 * side)))
         for k in range(3):
-            t.append(c.cylinder(f"Smoke{side}{k}", 0.025, 0.1, (0.36 * side, 0.3 - k * 0.06, 0.3), M["metal"],
+            t.append(c.cylinder(f"Smoke{side}{k}", 0.028, 0.11, (0.4 * side, 0.32 - k * 0.065, 0.32), M["metal"],
                                 axis="Y", segments=8, rot=(30, 0, 0)))
-    t.append(c.box("TurretStripe", (0.78, 0.012, 0.06), (0, -0.714, 0.14), M["team"], bevel=0.0))
-    for side in (-1, 1):
-        t.append(c.box(f"SideStripe{side}", (0.012, 0.36, 0.06), (0.408 * side, -0.22, 0.15), M["team"], bevel=0.0,
+        t.append(c.box(f"SideStripe{side}", (0.012, 0.42, 0.07), (0.46 * side, -0.22, 0.16), M["team"], bevel=0.0,
                        rot=(0, 14 * side, 0)))
-    t.append(c.cylinder("Cupola", 0.11, 0.08, (-0.18, -0.18, 0.36), M["paint"], segments=14))
-    t.append(c.box("Periscope", (0.08, 0.06, 0.06), (0.14, 0.24, 0.35), M["dark"], bevel=0.004))
-    sensor_mast(t, M, 0.26, -0.3, 0.4, 0.32)
-    t.append(c.box("LightBar", (0.36, 0.04, 0.03), (0, 0.32, 0.345), M["metal"], bevel=0.0))
-    for k in range(3):
-        t.append(c.cylinder(f"BarLight{k}", 0.022, 0.03, (-0.12 + k * 0.12, 0.345, 0.345), M["light"], axis="Y",
+    t.append(c.box("TurretStripe", (0.9, 0.012, 0.07), (0, -0.784, 0.15), M["team"], bevel=0.0))
+    t.append(c.cylinder("Cupola", 0.12, 0.09, (-0.2, -0.2, 0.38), M["paint"], segments=14))
+    t.append(c.box("Periscope", (0.08, 0.06, 0.06), (0.16, 0.26, 0.37), M["dark"], bevel=0.004))
+    sensor_mast(t, M, 0.28, -0.32, 0.42, 0.34)
+    t.append(c.box("LightBar", (0.44, 0.04, 0.03), (0, 0.34, 0.365), M["metal"], bevel=0.0))
+    for k in range(4):
+        t.append(c.cylinder(f"BarLight{k}", 0.022, 0.03, (-0.165 + k * 0.11, 0.365, 0.365), M["light"], axis="Y",
                             segments=10))
-    t.append(c.box("Antenna", (0.012, 0.012, 0.6), (-0.3, -0.5, 0.55), M["metal"], bevel=0.0))
-    b.append(c.cylinder("Sleeve", 0.07, 0.3, (0, 0.15, 0), M["metal"], axis="Y", segments=16))
-    b.append(c.cylinder("Tube", 0.042, 1.0, (0, 0.75, 0), M["metal"], axis="Y", segments=16, radius_top=0.038))
-    b.append(c.cylinder("Evacuator", 0.062, 0.2, (0, 0.72, 0), M["metal"], axis="Y", segments=16))
-    b.append(c.box("Brake", (0.13, 0.16, 0.09), (0, 1.27, 0), M["metal"], bevel=0.012))
-    b.append(c.box("Coax", (0.05, 0.2, 0.05), (0.13, 0.08, 0.04), M["metal"], bevel=0.004))
-    return t, b, (0, 0.52, 0.15), 0, 1.35
+    t.append(c.box("Antenna", (0.012, 0.012, 0.6), (-0.34, -0.56, 0.58), M["metal"], bevel=0.0))
+    for side in (-1, 1):
+        x = 0.14 * side
+        b.append(c.cylinder(f"Sleeve{side}", 0.065, 0.3, (x, 0.15, 0), M["metal"], axis="Y", segments=16))
+        b.append(c.cylinder(f"Tube{side}", 0.038, 1.05, (x, 0.8, 0), M["metal"], axis="Y", segments=16,
+                            radius_top=0.034))
+        b.append(c.cylinder(f"Evacuator{side}", 0.056, 0.18, (x, 0.74, 0), M["metal"], axis="Y", segments=16))
+        b.append(c.box(f"Brake{side}", (0.12, 0.15, 0.085), (x, 1.34, 0), M["metal"], bevel=0.012))
+    b.append(c.box("Yoke", (0.34, 0.08, 0.06), (0, 0.42, 0), M["metal"], bevel=0.008))
+    return t, b, (0, 0.55, 0.16), 0, 1.42
 
 
 def flame_turret(M, tier):
+    """Low wide turret, fat stubby flared nozzle (twin on T3), pilot light under the lip, hoses."""
     t, b = [], []
-    s = {1: 0.85, 2: 1.0, 3: 1.18}[tier]
+    s = {1: 0.88, 2: 1.0, 3: 1.2}[tier]
     t.append(c.poly_z("TurretBody", [(x * s, y * s) for x, y in (
-        (-0.26, -0.3), (0.26, -0.3), (0.32, 0.0), (0.2, 0.3), (-0.2, 0.3), (-0.32, 0.0))], 0.0, 0.26 * s, M["paint"],
-        top_scale=0.7, bevel=0.012))
-    t.append(c.cylinder("Collar", 0.2 * s, 0.07, (0, 0.18 * s, 0.13 * s), M["metal"], axis="Y", segments=16))
-    t.append(c.box("TurretStripe", (0.5 * s, 0.012, 0.05), (0, -0.305 * s, 0.12 * s), M["team"], bevel=0.0))
-    t.append(c.box("Hatch", (0.16, 0.14, 0.02), (-0.05, -0.1, 0.26 * s), M["patch"], bevel=0.004))
-    t.append(c.box("Vision", (0.12, 0.012, 0.03), (0.08, 0.24 * s, 0.22 * s), M["dark"], bevel=0.0, rot=(-30, 0, 0)))
-    # Hoses curling from the back into the nozzle mount.
+        (-0.28, -0.26), (0.28, -0.26), (0.34, 0.0), (0.24, 0.28), (-0.24, 0.28), (-0.34, 0.0))], 0.0, 0.2 * s,
+        M["paint"], top_scale=0.72, bevel=0.012))
+    t.append(c.box("TurretStripe", (0.5 * s, 0.012, 0.06), (0, -0.265 * s, 0.1 * s), M["team"], bevel=0.0))
     for side in (-1, 1):
-        t.append(c.cylinder(f"Hose{side}", 0.03, 0.5 * s, (0.22 * s * side, -0.05, 0.08 * s), M["rubber"], axis="Y",
-                            segments=10, rot=(0, 0, -8 * side)))
+        t.append(c.box(f"SideStripe{side}", (0.012, 0.22 * s, 0.06), (0.3 * s * side, -0.05, 0.09 * s), M["team"],
+                       bevel=0.0, rot=(0, 0, 0)))
+    t.append(c.box("Hatch", (0.16, 0.14, 0.02), (-0.06, -0.08, 0.2 * s), M["patch"], bevel=0.004))
+    t.append(c.box("Vision", (0.14, 0.012, 0.03), (0.08, 0.22 * s, 0.17 * s), M["dark"], bevel=0.0, rot=(-30, 0, 0)))
+    for side in (-1, 1):
+        t.append(c.cylinder(f"Hose{side}", 0.035, 0.45 * s, (0.26 * s * side, -0.05, 0.06 * s), M["rubber"],
+                            axis="Y", segments=10, rot=(0, 0, -8 * side)))
     if tier >= 2:
-        sensor_mast(t, M, 0.18 * s, -0.22 * s, 0.3, 0.26 * s)
-    nozzles = [0.0] if tier < 3 else [-0.09, 0.09]
-    L = {1: 0.4, 2: 0.48, 3: 0.55}[tier]
+        sensor_mast(t, M, 0.2 * s, -0.18 * s, 0.22, 0.2 * s)
+    nozzles = [0.0] if tier < 3 else [-0.13, 0.13]
+    L = {1: 0.3, 2: 0.34, 3: 0.4}[tier]
+    rr = {1: 0.085, 2: 0.1, 3: 0.1}[tier]
     for k, x in enumerate(nozzles):
-        rr = 0.06 * s if tier < 3 else 0.055 * s
-        b.append(c.cylinder(f"Pipe{k}", rr, L, (x, L / 2, 0), M["metal"], axis="Y", segments=16))
-        b.append(c.cylinder(f"Shroud{k}", rr * 1.4, 0.12, (x, L * 0.35, 0), M["paint"], axis="Y", segments=16))
-        b.append(c.cylinder(f"Nozzle{k}", rr * 1.1, 0.14, (x, L + 0.06, 0), M["metal"], axis="Y", segments=16,
-                            radius_top=rr * 1.9))
-        b.append(c.cylinder(f"Bore{k}", rr * 1.5, 0.01, (x, L + 0.13, 0), M["dark"], axis="Y", segments=16))
-        # Pilot light under the nozzle lip.
-        b.append(c.cylinder(f"PilotTube{k}", 0.014, 0.16, (x, L + 0.02, -rr - 0.025), M["metal"], axis="Y",
-                            segments=8))
-        b.append(c.cylinder(f"Pilot{k}", 0.026, 0.035, (x, L + 0.11, -rr - 0.025), M["flame"], axis="Y", segments=10))
+        b.append(c.cylinder(f"Body{k}", rr * 1.3, 0.16, (x, 0.04, 0), M["paint"], axis="Y", segments=18))
+        b.append(c.cylinder(f"Pipe{k}", rr, L, (x, L / 2 + 0.08, 0), M["metal"], axis="Y", segments=18))
+        b.append(c.cylinder(f"Nozzle{k}", rr * 1.05, 0.16, (x, L + 0.15, 0), M["metal"], axis="Y", segments=18,
+                            radius_top=rr * 1.75))
+        b.append(c.cylinder(f"Bore{k}", rr * 1.5, 0.012, (x, L + 0.232, 0), M["dark"], axis="Y", segments=18))
+        b.append(c.box(f"NozzleHaz{k}", (rr * 2.7, 0.04, rr * 2.7), (x, L * 0.55 + 0.08, 0), M["hazard"],
+                       bevel=0.0))
+        b.append(c.cylinder(f"PilotTube{k}", 0.016, 0.2, (x, L + 0.1, -rr - 0.03), M["metal"], axis="Y", segments=8))
+        b.append(c.cylinder(f"Pilot{k}", 0.03, 0.04, (x, L + 0.21, -rr - 0.03), M["light"], axis="Y", segments=10))
     if tier == 3:
-        b.append(c.box("NozzleBridge", (0.3, 0.08, 0.05), (0, L * 0.5, 0), M["metal"], bevel=0.004))
-    b.append(c.box("ShroudStripe", (0.2 * s, 0.05, 0.03), (0, L * 0.35, 0.09 * s), M["team"], bevel=0.0))
-    return t, b, (0, 0.24 * s, 0.13 * s), 0, L + 0.14
+        b.append(c.box("NozzleBridge", (0.36, 0.08, 0.06), (0, L * 0.5, 0), M["metal"], bevel=0.004))
+    return t, b, (0, 0.24 * s, 0.1 * s), 0, L + 0.24
 
 
 def siege_turret(M, tier):
-    """Open rotating mount: turntable, armoured cradle shield and a long howitzer raised 20 degrees."""
+    """Rear rotating mount: turntable, cradle cheeks, shield, and a very long howitzer raised 14 degrees."""
     t, b = [], []
-    s = {1: 0.85, 2: 1.0, 3: 1.18}[tier]
-    L = {1: 1.3, 2: 1.6, 3: 1.85}[tier]
-    t.append(c.cylinder("Turntable", 0.4 * s, 0.06, (0, 0, 0.03), M["metal"], segments=24))
-    t.append(c.box("Cradle", (0.42 * s, 0.5 * s, 0.24 * s), (0, -0.05, 0.16 * s), M["paint"], bevel=0.015))
+    s = {1: 0.88, 2: 1.0, 3: 1.2}[tier]
+    L = {1: 1.75, 2: 2.15, 3: 2.55}[tier]
+    t.append(c.cylinder("Turntable", 0.42 * s, 0.07, (0, 0, 0.035), M["metal"], segments=24))
+    t.append(c.box("Cradle", (0.44 * s, 0.56 * s, 0.24 * s), (0, -0.06, 0.16 * s), M["paint"], bevel=0.015))
     for side in (-1, 1):
-        t.append(c.box(f"Cheek{side}", (0.06, 0.36 * s, 0.34 * s), (0.2 * s * side, 0.1, 0.24 * s), M["paint"],
+        t.append(c.box(f"Cheek{side}", (0.07, 0.4 * s, 0.36 * s), (0.22 * s * side, 0.08, 0.25 * s), M["paint"],
                        bevel=0.01))
-        t.append(c.box(f"CheekStripe{side}", (0.012, 0.3 * s, 0.06), (0.232 * s * side, 0.1, 0.3 * s), M["team"],
+        t.append(c.box(f"CheekStripe{side}", (0.012, 0.34 * s, 0.07), (0.257 * s * side, 0.08, 0.3 * s), M["team"],
                        bevel=0.0))
-        # Ready-round racks on the mount.
         for k in range(2 + tier):
-            t.append(c.cylinder(f"Ready{side}{k}", 0.028, 0.14, (0.3 * s * side, -0.28 * s + k * 0.065, 0.13),
+            t.append(c.cylinder(f"Ready{side}{k}", 0.028, 0.14, (0.33 * s * side, -0.3 * s + k * 0.065, 0.13),
                                 M["patch"], segments=10))
     if tier >= 2:
-        # Gun shield.
-        t.append(c.poly_z("Shield", [(-0.36 * s, 0.32 * s), (0.36 * s, 0.32 * s), (0.3 * s, 0.38 * s),
-                                     (-0.3 * s, 0.38 * s)], 0.06, 0.32 * s, M["paint"], top_scale=0.9, bevel=0.006))
-    t.append(c.box("Seat", (0.12, 0.12, 0.1), (-0.26 * s, -0.3 * s, 0.14), M["canvas"], bevel=0.02))
-    t.append(c.box("Sight", (0.06, 0.12, 0.08), (-0.14 * s, 0.22 * s, 0.38 * s), M["metal"], bevel=0.006))
+        t.append(c.poly_z("Shield", [(-0.4 * s, 0.34 * s), (0.4 * s, 0.34 * s), (0.33 * s, 0.4 * s),
+                                     (-0.33 * s, 0.4 * s)], 0.06, 0.34 * s, M["paint"], top_scale=0.9, bevel=0.006))
+        t.append(c.box("ShieldStripe", (0.7 * s, 0.012, 0.07), (0, 0.405 * s, 0.32 * s), M["team"], bevel=0.0))
+    t.append(c.box("Seat", (0.12, 0.12, 0.1), (-0.28 * s, -0.32 * s, 0.14), M["canvas"], bevel=0.02))
+    t.append(c.box("Sight", (0.06, 0.12, 0.08), (-0.15 * s, 0.24 * s, 0.4 * s), M["metal"], bevel=0.006))
     if tier == 3:
-        sensor_mast(t, M, 0.3 * s, -0.36 * s, 0.35, 0.2)
-    # Barrel: thick breech, recoil cylinders, long tube, muzzle brake.
-    b.append(c.box("Breech", (0.18 * s, 0.34, 0.18 * s), (0, -0.12, 0), M["metal"], bevel=0.015))
-    b.append(c.cylinder("Cradle", 0.075 * s, 0.6, (0, 0.25, 0), M["paint"], axis="Y", segments=16))
+        sensor_mast(t, M, 0.32 * s, -0.38 * s, 0.35, 0.2)
+        for side in (-1, 1):
+            t.append(c.box(f"AmmoLocker{side}", (0.16, 0.3, 0.2), (0.4 * s * side, -0.36 * s, 0.14), M["metal"],
+                           bevel=0.01))
+    # Barrel: breech, cradle sleeve, recoil cylinders, long tapered tube, big muzzle brake.
+    rb = {1: 0.045, 2: 0.052, 3: 0.062}[tier]
+    b.append(c.box("Breech", (0.2 * s, 0.36, 0.2 * s), (0, -0.12, 0), M["metal"], bevel=0.015))
+    b.append(c.cylinder("Cradle", rb * 1.7, 0.7, (0, 0.3, 0), M["paint"], axis="Y", segments=16))
     for side in (-1, 1):
-        b.append(c.cylinder(f"Recoil{side}", 0.028 * s, 0.5, (0.07 * s * side, 0.24, 0.06 * s), M["metal"], axis="Y",
+        b.append(c.cylinder(f"Recoil{side}", 0.03 * s, 0.6, (0.08 * s * side, 0.3, 0.07 * s), M["metal"], axis="Y",
                             segments=10))
-    b.append(c.cylinder("Tube", 0.045 * s, L, (0, L / 2, 0), M["metal"], axis="Y", segments=16, radius_top=0.04 * s))
-    b.append(c.box("Brake", (0.14 * s, 0.18, 0.1 * s), (0, L + 0.04, 0), M["metal"], bevel=0.012))
-    b.append(c.box("BarrelStripe", (0.11 * s, 0.06, 0.11 * s), (0, L * 0.7, 0), M["team"], bevel=0.0))
-    return t, b, (0, 0.15, 0.3 * s), 20, L + 0.12
+    b.append(c.cylinder("Tube", rb, L, (0, L / 2, 0), M["metal"], axis="Y", segments=16, radius_top=rb * 0.85))
+    b.append(c.cylinder("Evacuator", rb * 1.45, 0.24, (0, L * 0.62, 0), M["metal"], axis="Y", segments=16))
+    b.append(c.box("Brake", (rb * 3.4, 0.22, rb * 2.4), (0, L + 0.06, 0), M["metal"], bevel=0.012))
+    b.append(c.box("BrakeStripe", (rb * 3.5, 0.05, rb * 2.5), (0, L - 0.03, 0), M["hazred"], bevel=0.0))
+    b.append(c.box("BarrelStripe", (rb * 2.3, 0.08, rb * 2.3), (0, L * 0.4, 0), M["team"], bevel=0.0))
+    return t, b, (0, 0.15, 0.3 * s), 14, L + 0.17
 
 
 def flak_turret(M, tier):
-    """Mount with twin (T3 quad) autocannons raised 40 degrees between ammo boxes, plus a radar."""
+    """Near-vertical autocannons (2 / 4 / 6) in a cradle and a big phased-array panel on a tall mast."""
     t, b = [], []
-    s = {1: 0.85, 2: 1.0, 3: 1.15}[tier]
+    s = {1: 0.88, 2: 1.0, 3: 1.18}[tier]
     t.append(c.poly_z("TurretBody", [(x * s, y * s) for x, y in (
-        (-0.3, -0.32), (0.3, -0.32), (0.34, 0.1), (0.2, 0.32), (-0.2, 0.32), (-0.34, 0.1))], 0.0, 0.2 * s,
+        (-0.32, -0.34), (0.32, -0.34), (0.36, 0.1), (0.22, 0.34), (-0.22, 0.34), (-0.36, 0.1))], 0.0, 0.2 * s,
         M["paint"], top_scale=0.85, bevel=0.012))
-    t.append(c.box("TurretStripe", (0.56 * s, 0.012, 0.045), (0, -0.325 * s, 0.1 * s), M["team"], bevel=0.0))
+    t.append(c.box("TurretStripe", (0.6 * s, 0.012, 0.06), (0, -0.345 * s, 0.1 * s), M["team"], bevel=0.0))
     for side in (-1, 1):
-        t.append(c.box(f"Trunnion{side}", (0.06, 0.16, 0.18 * s), (0.17 * s * side, 0.1, 0.26 * s), M["metal"],
+        t.append(c.box(f"Trunnion{side}", (0.07, 0.18, 0.2 * s), (0.2 * s * side, 0.12, 0.27 * s), M["metal"],
                        bevel=0.008))
-    # Radar: dish on a post for T1/T2; T3 swaps to a phased-array panel plus a small dish.
-    if tier < 3:
-        rr = 0.17 if tier == 2 else 0.13
-        t.append(c.box("RadarPost", (0.04, 0.04, 0.3), (0, -0.24 * s, 0.33 * s), M["metal"], bevel=0.0))
-        dish = c.cylinder("Dish", rr, 0.04, (0, -0.26 * s, 0.5 * s + rr * 0.4), M["metal"], axis="Y", segments=20,
-                          radius_top=rr * 0.5)
-        dish.rotation_euler = (math.radians(-25), 0, 0)
-        t.append(dish)
-        t.append(c.cylinder("Feed", 0.012, 0.16, (0, -0.18 * s, 0.5 * s + rr * 0.4), M["metal"], axis="Y",
-                            segments=6, rot=(-25, 0, 0)))
-        t.append(c.cylinder("RadarLamp", 0.02, 0.03, (0, -0.24 * s, 0.33 * s - 0.17), M["light"], segments=8))
-    else:
-        t.append(c.box("ArrayPost", (0.06, 0.06, 0.32), (0, -0.3 * s, 0.38 * s), M["metal"], bevel=0.004))
-        panel = [c.box("ArrayPanel", (0.5, 0.05, 0.32), (0, -0.33 * s, 0.68 * s), M["paint"], bevel=0.01),
-                 c.box("ArrayFace", (0.46, 0.012, 0.28), (0, -0.30 * s, 0.68 * s), M["dark"], bevel=0.0),
-                 c.box("ArrayStripe", (0.5, 0.054, 0.04), (0, -0.33 * s, 0.82 * s), M["team"], bevel=0.0)]
-        for i in range(5):
-            panel.append(c.box(f"ArrayRib{i}", (0.006, 0.015, 0.28), (-0.18 + i * 0.09, -0.294 * s, 0.68 * s),
-                               M["metal"], bevel=0.0))
-        for ob in panel:
-            ob.rotation_euler = (math.radians(-20), 0, 0)
-        t += panel
-        t.append(c.cylinder("SmallDish", 0.1, 0.03, (0.3 * s, -0.2 * s, 0.34 * s), M["metal"], axis="Z",
-                            segments=16, radius_top=0.05))
-        for k in (-1, 1):
-            t.append(c.cylinder(f"Beacon{k}", 0.02, 0.03, (0.24 * k, -0.3 * s, 0.86 * s), M["light"], segments=8))
-    # Guns: two per side group, cradle box with ammo feed.
-    pairs = [(-1,), (1,)]
-    per = 1 if tier < 3 else 2
-    gl = {1: 0.62, 2: 0.75, 3: 0.82}[tier]
-    b.append(c.box("GunCradle", (0.24 * s, 0.32, 0.14 * s), (0, 0.05, 0), M["paint"], bevel=0.012))
-    for (side,) in pairs:
-        box_x = 0.15 * s * side if tier < 3 else 0.17 * s * side
-        b.append(c.box(f"Receiver{side}", (0.1 * s * per, 0.36, 0.12 * s), (box_x + 0.04 * side, 0.08, 0.0),
-                       M["metal"], bevel=0.01))
-        b.append(c.box(f"AmmoBox{side}", (0.12, 0.22, 0.16 * s), (box_x + (0.12 + 0.05 * per) * side, -0.02, -0.02),
-                       M["paint"], bevel=0.01))
-        b.append(c.box(f"AmmoStripe{side}", (0.124, 0.06, 0.164 * s), (box_x + (0.12 + 0.05 * per) * side, 0.03,
-                                                                         -0.02), M["team"], bevel=0.0))
-        for k in range(per):
-            gx = box_x + 0.04 * side + (k - (per - 1) / 2) * 0.07
-            b.append(c.cylinder(f"Shroud{side}{k}", 0.032, 0.18, (gx, 0.32, 0.0), M["metal"], axis="Y", segments=12))
-            b.append(c.cylinder(f"Barrel{side}{k}", 0.018, gl, (gx, 0.25 + gl / 2, 0.0), M["metal"], axis="Y",
-                                segments=10))
-            b.append(c.cylinder(f"Hider{side}{k}", 0.026, 0.07, (gx, 0.26 + gl, 0.0), M["metal"], axis="Y",
+    # Phased-array panel: big, tilted back, on a tall mast at the back of the mount.
+    pw, ph = {1: (0.5, 0.44), 2: (0.62, 0.56), 3: (0.8, 0.7)}[tier]
+    mast_h = {1: 0.5, 2: 0.62, 3: 0.72}[tier]
+    py = -0.3 * s
+    t.append(c.box("ArrayMast", (0.07, 0.07, mast_h), (0, py, 0.2 * s + mast_h / 2), M["metal"], bevel=0.004))
+    for side in (-1, 1):
+        t.append(strut(f"ArrayBrace{side}", (0.22 * s * side, py + 0.05, 0.2 * s), (0.03 * side, py, 0.2 * s + mast_h * 0.8),
+                       0.018, M["metal"]))
+    pz = 0.2 * s + mast_h + ph / 2 - 0.08
+    panel = [c.box("ArrayPanel", (pw, 0.06, ph), (0, py, pz), M["paint"], bevel=0.012),
+             c.box("ArrayFace", (pw - 0.05, 0.012, ph - 0.05), (0, py + 0.033, pz), M["dark"], bevel=0.0),
+             c.box("ArrayStripe", (pw + 0.004, 0.064, 0.06), (0, py, pz + ph / 2 - 0.05), M["team"], bevel=0.0)]
+    cols, rows = int(pw / 0.09), int(ph / 0.09)
+    for i in range(cols):
+        for j in range(rows):
+            if (i + j) % 2 == 0:
+                panel.append(c.box(f"Elem{i}_{j}", (0.05, 0.008, 0.05),
+                                   (-pw / 2 + 0.06 + i * (pw - 0.12) / max(1, cols - 1), py + 0.041,
+                                    pz - ph / 2 + 0.06 + j * (ph - 0.12) / max(1, rows - 1)), M["metal"], bevel=0.0))
+    for k in (-1, 1):
+        panel.append(c.cylinder(f"Beacon{k}", 0.025, 0.04, (k * (pw / 2 - 0.04), py, pz + ph / 2 + 0.02), M["light"],
                                 segments=8))
-    return t, b, (0, 0.1, 0.28 * s), 40, 0.3 + gl
+    for ob in panel:  # tilt back 15 degrees about the panel's bottom edge
+        p = Vector((0, py, pz - ph / 2))
+        R = Matrix.Rotation(math.radians(-15), 4, "X")
+        ob.rotation_mode = "XYZ"
+        ob.matrix_basis = Matrix.Translation(p) @ R @ Matrix.Translation(-p) @ ob.matrix_basis
+    t += panel
+    if tier == 3:
+        t.append(c.cylinder("SmallDish", 0.12, 0.035, (0.36 * s, -0.16 * s, 0.3 * s), M["metal"], segments=16,
+                            radius_top=0.06))
+    # Guns: barrels side by side in two groups either side of the cradle, ammo boxes chequered black / white.
+    per = {1: 1, 2: 2, 3: 3}[tier]
+    gl = {1: 0.7, 2: 0.82, 3: 0.95}[tier]
+    b.append(c.box("GunCradle", (0.26 * s, 0.3, 0.16 * s), (0, 0.04, 0), M["paint"], bevel=0.012))
+    for side in (-1, 1):
+        gx0 = (0.16 + 0.035 * per) * s * side
+        b.append(c.box(f"Receiver{side}", (0.075 * per + 0.04, 0.34, 0.13 * s), (gx0, 0.06, 0.0), M["metal"],
+                       bevel=0.01))
+        ax = gx0 + (0.0375 * per + 0.1) * side
+        b.append(c.box(f"AmmoBox{side}", (0.12, 0.24, 0.18 * s), (ax, -0.04, -0.02), M["white"], bevel=0.01))
+        for q in range(2):
+            b.append(c.box(f"AmmoCheq{side}{q}", (0.124, 0.12, 0.09 * s),
+                           (ax, -0.1 + q * 0.12, -0.02 + (0.045 if q == 0 else -0.045) * s), M["dark"], bevel=0.0))
+        for k in range(per):
+            gx = gx0 + (k - (per - 1) / 2) * 0.075
+            b.append(c.cylinder(f"Shroud{side}{k}", 0.034, 0.2, (gx, 0.32, 0.0), M["metal"], axis="Y", segments=12))
+            b.append(c.cylinder(f"Barrel{side}{k}", 0.019, gl, (gx, 0.24 + gl / 2, 0.0), M["metal"], axis="Y",
+                                segments=10))
+            b.append(c.cylinder(f"Hider{side}{k}", 0.027, 0.07, (gx, 0.25 + gl, 0.0), M["metal"], axis="Y",
+                                segments=8))
+            b.append(c.box(f"BarrelBand{side}{k}", (0.05, 0.05, 0.05), (gx, 0.24 + gl * 0.6, 0.0),
+                           M["white"] if k % 2 == 0 else M["dark"], bevel=0.0))
+    return t, b, (0, 0.12, 0.3 * s), 72, 0.29 + gl
 
 
 TURRETS = {"battle": battle_turret, "flame": flame_turret, "siege": siege_turret, "flak": flak_turret}
-# Turret pivot position on the hull (y forward offset; z is the deck height).
-PIVOT_Y = {"battle": -0.08, "flame": 0.18, "siege": -0.28, "flak": 0.05}
+# Turret pivot position along the hull (fraction of the Warden half-length; z is the deck height).
+PIVOT_Y = {"battle": -0.08, "flame": 0.24, "siege": -0.45, "flak": 0.12}
 
 
-def screen_extent(objs):
-    """Max |x|, |y| in pixels (64 px/m) of the objects' vertices over 32 rotations about the world Z axis,
+def screen_extent(objs, dirs=64):
+    """Max |x|, |y| in pixels (64 px/m) of the objects' vertices over `dirs` rotations about the world Z axis,
     as seen by the isometric camera centred on the ground origin."""
     el, yaw = math.radians(30), math.radians(45)
     right = Vector((math.cos(yaw), math.sin(yaw), 0.0))
@@ -492,8 +576,8 @@ def screen_extent(objs):
         me = ob.evaluated_get(dg).to_mesh()
         pts += [ob.matrix_world @ v.co for v in me.vertices]
     mx = my = 0.0
-    for i in range(32):
-        R = Matrix.Rotation(i * 2 * math.pi / 32, 3, "Z")
+    for i in range(dirs):
+        R = Matrix.Rotation(i * 2 * math.pi / dirs, 3, "Z")
         for p in pts:
             q = R @ p
             mx = max(mx, abs(q.dot(right)) * 64)
@@ -508,7 +592,7 @@ def build(name):
     M = mats()
     hull_ob, deck = hull(M, tier, kind)
     t_parts, b_parts, b_loc, elev, muzzle_y = TURRETS[kind](M, tier)
-    piv = (0.0, PIVOT_Y[kind] * TIER[tier]["sy"], deck)
+    piv = (0.0, round(PIVOT_Y[kind] * dims(kind, tier)["sy"], 4), round(deck, 4))
     turret_ob = join_at(t_parts, "Turret")
     turret_ob.location = piv
     barrel_ob = join_at(b_parts, "Barrel")
@@ -518,16 +602,19 @@ def build(name):
     c.empty("Muzzle", (0, muzzle_y, 0), parent=barrel_ob)
     bpy.context.view_layer.update()
     hx, hy = screen_extent([hull_ob])
-    # Turret is rendered with its pivot over the ground origin.
+    # The turret is rendered with its pivot over the ground origin.
     turret_ob.location = (0, 0, deck)
     bpy.context.view_layer.update()
     tx, ty = screen_extent([turret_ob, barrel_ob])
     turret_ob.location = piv
-    need = max(max(hx, hy) + 36, max(tx, ty) + 4)  # hull frame also holds its shadow (a starting point: check the edges)
-    frame = next(f for f in (192, 224, 256, 288, 320, 352, 384, 416) if f / 2 >= need)
+    # The hull frame also holds its shadow, which falls to the lower right: a starting point, check the edges.
+    need = max(max(hx, hy) + 40, max(tx, ty) + 4)
+    frame = int(math.ceil(2 * need / 32.0)) * 32
     os.makedirs(OUT, exist_ok=True)
     c.export_glb(os.path.join(OUT, f"{name}.glb"))
-    print(f"BUILT {name} frame {frame} hull_ext {hx:.0f},{hy:.0f} turret_ext {tx:.0f},{ty:.0f} pivot {piv}")
+    paint = ",".join(f"{v:g}" for v in PAINT[kind])
+    print(f"BUILT {name} frame {frame} paint {paint} hull_ext {hx:.0f},{hy:.0f} turret_ext {tx:.0f},{ty:.0f} "
+          f"pivot {piv}")
 
 
 if __name__ == "__main__":

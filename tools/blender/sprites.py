@@ -40,6 +40,9 @@ def weather_imported(paint, no_mud=()):
         "Wood": ("wood", (0.1, 0.055, 0.025), 0.3), "Canvas": ("canvas", (0.095, 0.085, 0.04), -1.0),
         "Patch": ("metal", (0.06, 0.058, 0.052), 0.35), "Rust": ("paint", (0.11, 0.035, 0.012), 0.3),
         "Insignia": ("insignia", (0.6, 0.6, 0.53), 0.3), "InsigniaDark": ("insignia", (0.004, 0.004, 0.004), 0.3),
+        # Enemy roster type markings: hazard stripes and bright fuel tanks.
+        "Hazard": ("insignia", (0.62, 0.4, 0.02), 0.3), "HazardRed": ("insignia", (0.5, 0.035, 0.015), 0.3),
+        "FuelTank": ("paint", (0.8, 0.16, 0.025), 0.3),
     }
     cache = {}
     for ob in bpy.data.objects:

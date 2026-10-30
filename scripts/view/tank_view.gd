@@ -90,7 +90,7 @@ func _draw() -> void:
 
 ## The tank is gone: leave a burnt-out hulk that burns, smokes, then fades away.
 func on_destroyed() -> void:
-	var dark := Color(0.3, 0.27, 0.25)
+	var dark := Color(0.42, 0.38, 0.35)
 	_hull.modulate = dark
 	_turret.modulate = dark
 	_turret.position += Vector2(randf_range(-6, 6), randf_range(-4, 2))

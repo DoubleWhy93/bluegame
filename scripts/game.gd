@@ -276,7 +276,7 @@ func _build_heights() -> void:
 					var c := Vector2i(x + dx, y + dy)
 					if in_bounds(c):
 						m = maxf(m, raw[c.y * map_size.x + c.x])
-			_heights[y * map_size.x + x] = m * 0.45
+			_heights[y * map_size.x + x] = m * 0.3
 
 
 func terrain_at(c: Vector2i) -> String:

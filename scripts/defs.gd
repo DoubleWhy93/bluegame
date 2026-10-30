@@ -132,7 +132,7 @@ const TIER := {
 }
 ## Terrain. High ground ('^') is a raised plateau: units up there shoot further and more accurately at
 ## targets below. Woods ('T', dead thickets) slow tanks and make them harder to hit.
-const HIGH_GROUND := 1.6
+const HIGH_GROUND := 2.4
 const HIGH_RANGE_BONUS := 2.5
 const HIGH_ACCURACY := 1.2
 const WOODS_SPEED := 0.6

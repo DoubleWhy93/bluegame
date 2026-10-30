@@ -50,7 +50,7 @@ def cell(ch_x, ch_y):
     return "edge"
 
 
-HIGH = 1.6
+HIGH = 2.4  # matches Defs.HIGH_GROUND
 _raw = [[HIGH if ROWS[y][x] == "^" else 0.0 for x in range(NX)] for y in range(NY)]
 CELL_H = [[0.0] * NX for _ in range(NY)]
 for _y in range(NY):
@@ -63,7 +63,7 @@ for _y in range(NY):
                 for dx in (-1, 0, 1):
                     if 0 <= _x + dx < NX and 0 <= _y + dy < NY:
                         m = max(m, _raw[_y + dy][_x + dx])
-            CELL_H[_y][_x] = m * 0.45
+            CELL_H[_y][_x] = m * 0.3  # matches Game._build_heights()
 
 
 def terrain_h(gx, gz):
@@ -171,9 +171,13 @@ def ground_material():
     geo = g.node("ShaderNodeNewGeometry")
     gsep = g.node("ShaderNodeSeparateXYZ")
     g.link(geo.outputs["Normal"], gsep.inputs[0])
-    slope = g.map_range(gsep.outputs["Z"], 0.97, 0.8)
+    slope = g.map_range(gsep.outputs["Z"], 0.95, 0.75)
     rocky = g.math("MAXIMUM", rocky, slope)
+    # Plateau tops: paler, stonier ground, so high ground reads at a glance.
+    upland = g.map_range(z, 1.4, 2.2)
     col = g.mix(rocky, dirt, rocks)
+    pale = grade(g, tex(g, "aerial_rocks_02", "diff", 0.22, co), 0.35, 1.0)
+    col = g.mix(g.math("MULTIPLY", upland, 0.55), col, pale)
     col = g.mix(scorch, col, burnt)
     col = g.mix(bank, col, mud)
     g.link(col, bsdf.inputs["Base Color"])
