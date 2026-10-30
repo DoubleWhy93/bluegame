@@ -97,8 +97,8 @@ const TANK_ORDER := ["battle", "flame", "siege", "flak"]
 ## Built by Super Labs only: a walking heavy weapons platform with twin cannons and anti-air missiles.
 const ELITE := {
 	"name": "Juggernaut", "weapon": "shell", "interval": LAB_INTERVAL,
-	"hp": 760.0, "speed": 2.5 * PACE, "range": 13.0, "damage": 92.0, "cooldown": 3.0 / PACE, "pen": 230.0,
-	"armor_front": 260.0, "armor_side": 170.0, "armor_rear": 100.0, "turret_speed": 60.0 * PACE,
+	"hp": 600.0, "speed": 2.5 * PACE, "range": 13.0, "damage": 80.0, "cooldown": 3.0 / PACE, "pen": 210.0,
+	"armor_front": 215.0, "armor_side": 130.0, "armor_rear": 80.0, "turret_speed": 60.0 * PACE,
 }
 ## What each upgrade unlocks, on top of the per-tier stat boosts (TIER). Implemented in tank.gd.
 const ABILITIES := {

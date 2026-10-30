@@ -61,7 +61,7 @@ func _ready() -> void:
 
 func _place(f: float, a: Vector3, b: Vector3) -> void:
 	var p := a.lerp(b, f)
-	var ground := WorldView.to_screen(Vector3(p.x, 0.0, p.z))
+	var ground := WorldView.to_screen(WorldView.on_ground(p))
 	_jet.position = ground + Vector2(0, Iso.to_screen(Vector2.ZERO, p.y).y)
 	_shadow.position = ground
 

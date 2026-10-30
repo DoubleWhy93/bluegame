@@ -97,10 +97,21 @@ static func to_screen(p: Vector3) -> Vector2:
 
 
 ## Viewport (mouse) position to the ground point under it.
+## On high ground the terrain is drawn raised, so the point is refined a few times against the height.
 func ground_point(viewport_pos: Vector2) -> Vector3:
 	var canvas := get_viewport().get_canvas_transform().affine_inverse() * viewport_pos
 	var g := Iso.to_ground(canvas)
-	return Vector3(g.x, 0.0, g.y)
+	var p := Vector3(g.x, 0.0, g.y)
+	for i in 3:
+		var h := game.height_at(p)
+		g = Iso.to_ground(canvas + Vector2(0, h * Iso.PPM * cos(Iso.ELEVATION)))
+		p = Vector3(g.x, h, g.y)
+	return p
+
+
+## A world point dropped onto the terrain surface.
+static func on_ground(p: Vector3) -> Vector3:
+	return Vector3(p.x, current.game.height_at(p) if current != null else 0.0, p.z)
 
 
 ## World point to viewport pixels (for the HUD and picking).
@@ -132,12 +143,12 @@ func _draw_selection() -> void:
 	var r := b.footprint_rect().grow(0.15)
 	var pts := PackedVector2Array()
 	for corner: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]:
-		pts.append(Iso.to_screen(corner))
+		pts.append(Iso.to_screen(corner, b.global_position.y))
 	_selection_marker.draw_polyline(pts, col, 2.0, true)
 	if b.kind != "factory":
 		return
-	var from := to_screen(Defs.cell_to_world(b.exit_cell()))
-	var to := to_screen(b.rally_point())
+	var from := to_screen(on_ground(Defs.cell_to_world(b.exit_cell())))
+	var to := to_screen(on_ground(b.rally_point()))
 	_selection_marker.draw_dashed_line(from, to, Color(col, 0.7), 2.0, 10.0)
 	Fx.draw_ground_ring(_selection_marker, to, 0.6, col)
 	# Flag: pole and pennant in the team colour.
@@ -188,7 +199,8 @@ func _draw_cell(c: Vector2i, size: float, fill: Color, edge: Color) -> void:
 	var h := Defs.TILE * size * 0.5
 	var pts := PackedVector2Array()
 	for corner: Vector2 in [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)]:
-		pts.append(Iso.to_screen(centre + corner))
+		var p := centre + corner
+		pts.append(Iso.to_screen(p, game.height_at(Vector3(p.x, 0.0, p.y))))
 	_build_overlay.draw_colored_polygon(pts, fill)
 	pts.append(pts[0])
 	_build_overlay.draw_polyline(pts, edge, 1.5, true)

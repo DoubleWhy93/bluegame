@@ -21,7 +21,7 @@ static func spawn(p_game: Game, p_team: int, point: Vector3, dmg: float) -> void
 	n.team = p_team
 	n.damage_per_tick = dmg
 	p_game.world.add_child(n)
-	n.global_position = Vector3(point.x, 0.0, point.z)
+	n.global_position = WorldView.on_ground(point)
 	n._visual = Node2D.new()
 	n._visual.position = WorldView.to_screen(n.global_position)
 	WorldView.current.fx.add_child(n._visual)

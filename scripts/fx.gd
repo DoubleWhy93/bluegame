@@ -78,7 +78,7 @@ static func muzzle_blast(_parent: Node, pos: Vector3, dir: Vector3, size := 1.0)
 	smoke.scale_amount_min = 0.5 * size
 	smoke.scale_amount_max = 0.9 * size
 	smoke.scale_amount_curve = _grow_curve(0.6, 2.4)
-	var ground := WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	var ground := WorldView.to_screen(WorldView.on_ground(pos))
 	var dust := _burst(ground, 24, 1.2, Color(0.42, 0.37, 0.3, 0.6), Color(0.5, 0.45, 0.38, 0.0), 140.0 * size, 180.0)
 	dust.direction = Vector2.RIGHT
 	dust.gravity = Vector2.ZERO
@@ -92,6 +92,7 @@ static func muzzle_blast(_parent: Node, pos: Vector3, dir: Vector3, size := 1.0)
 ## Artillery landing: a big blast, a shockwave ring of dust, earth and debris thrown up, a lasting crater,
 ## and a small camera shake.
 static func heavy_impact(_parent: Node, ground: Vector3, size := 1.6) -> void:
+	ground = WorldView.on_ground(ground)
 	var at := WorldView.to_screen(ground)
 	explosion_at(at, size)
 	_flash(at + Vector2(0, -16), Color(1.0, 0.6, 0.25), 3.6, 9.0 * size, 0.8)
@@ -150,7 +151,7 @@ static func artillery_round() -> Node2D:
 static func place_round(r: Node2D, pos: Vector3) -> void:
 	r.position = WorldView.to_screen(pos)
 	var shadow: Node2D = r.get_meta("shadow")
-	shadow.position = WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	shadow.position = WorldView.to_screen(WorldView.on_ground(pos))
 	# The shadow tightens as the round comes down.
 	shadow.scale = Vector2.ONE * clampf(1.6 - pos.y * 0.12, 0.6, 1.6)
 
@@ -219,7 +220,7 @@ static func ricochet(_parent: Node, pos: Vector3, incoming: Vector3) -> void:
 
 
 static func muzzle_dust(_parent: Node, ground_pos: Vector3) -> void:
-	var p := _burst(WorldView.to_screen(ground_pos), 10, 0.9, Color(0.42, 0.38, 0.32, 0.5), Color(0.5, 0.46, 0.4, 0.0), 70.0, 180.0)
+	var p := _burst(WorldView.to_screen(WorldView.on_ground(ground_pos)), 10, 0.9, Color(0.42, 0.38, 0.32, 0.5), Color(0.5, 0.46, 0.4, 0.0), 70.0, 180.0)
 	p.direction = Vector2.UP
 	p.gravity = Vector2(0, -20)
 	p.scale_amount_min = 0.4
@@ -237,7 +238,7 @@ static func muzzle_flash(_parent: Node, pos: Vector3, size := 1.0) -> void:
 
 static func explosion(_parent: Node, pos: Vector3, size := 1.0, _color := Color(1.0, 0.55, 0.2)) -> void:
 	explosion_at(WorldView.to_screen(pos), size)
-	if pos.y < 1.5:
+	if pos.y - WorldView.on_ground(pos).y < 1.5:
 		scorch(null, pos, size * 0.7)
 
 
@@ -264,7 +265,7 @@ static func explosion_at(at: Vector2, size: float) -> void:
 
 static func scorch(_parent: Node, pos: Vector3, size := 1.0) -> void:
 	var d := Node2D.new()
-	d.position = WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	d.position = WorldView.to_screen(WorldView.on_ground(pos))
 	var r := size * randf_range(0.8, 1.1)
 	d.draw.connect(func() -> void:
 		draw_ellipse(d, Vector2.ZERO, r, Color(0.06, 0.05, 0.04, 0.22))
@@ -282,7 +283,7 @@ static func scorch(_parent: Node, pos: Vector3, size := 1.0) -> void:
 ## Expanding ring on the ground (spawns, orders, captures).
 static func ring(_parent: Node, pos: Vector3, color: Color, radius := 1.0) -> void:
 	var d := Node2D.new()
-	d.position = WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	d.position = WorldView.to_screen(WorldView.on_ground(pos))
 	var state := {"t": 0.0}
 	d.draw.connect(func() -> void:
 		var f: float = state.t

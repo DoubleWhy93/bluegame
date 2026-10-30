@@ -52,10 +52,10 @@ func _process(delta: float) -> void:
 
 func _place_jet(f: float, a: Vector3, b: Vector3) -> void:
 	var p := a.lerp(b, f)
-	_jet.position = WorldView.to_screen(Vector3(p.x, 0.0, p.z))
+	_jet.position = WorldView.to_screen(WorldView.on_ground(p))
 	_jet.offset.y = 0.0
 	_jet.position.y += Iso.to_screen(Vector2.ZERO, p.y).y
-	_shadow.position = WorldView.to_screen(Vector3(p.x, 0.0, p.z))
+	_shadow.position = WorldView.to_screen(WorldView.on_ground(p))
 
 
 func _impact() -> void:

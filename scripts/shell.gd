@@ -35,7 +35,7 @@ static func fire(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_d
 	if not p_hit:
 		var a := randf() * TAU
 		var miss := Vector3(cos(a), 0.0, sin(a)) * randf_range(1.0, 2.6)
-		s._to = Vector3(s._to.x, 0.0, s._to.z) + miss
+		s._to = WorldView.on_ground(s._to + miss)
 	var dist := from.distance_to(s._to)
 	s._duration = maxf(dist / Defs.SHELL_SPEED, 0.05)
 	s._arc = dist * 0.03
@@ -54,7 +54,7 @@ static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_dama
 	s.splash = p_splash
 	s.hit = false
 	s._from = from
-	s._to = point
+	s._to = WorldView.on_ground(point)
 	var dist := from.distance_to(point)
 	# Slow and high, so the round visibly hangs in the air before it comes down.
 	s._duration = maxf(0.9 + dist * 0.06, 0.6)
@@ -101,7 +101,7 @@ func _impact() -> void:
 	elif hit and is_instance_valid(target) and target.is_alive():
 		target.receive_shell(damage, pen, team, _from)
 	else:
-		Fx.explosion(game.world, Vector3(_to.x, 0.2, _to.z), 0.55)
+		Fx.explosion(game.world, WorldView.on_ground(_to) + Vector3.UP * 0.2, 0.55)
 	if _round != null:
 		Fx.end_round(_round)
 	elif is_instance_valid(_streak):
