@@ -42,12 +42,20 @@ func setup(p_building: Building) -> void:
 	_update_team()
 
 
+## Stand-in art for buildings whose own sheets haven't been rendered yet.
+const FALLBACK := {"lab": "factory_siege", "airfield": "factory_flak", "power": "tech"}
+
+
 static func sheet_name(b: Building) -> String:
+	var n := b.kind
 	if b.kind == "factory":
-		var n := "factory_" + b.tank_type
-		if Sheet.meta(n).has("frame") and ResourceLoader.exists(Sheet.DIR + n + "_neutral.png"):
-			return n
-	return b.kind
+		n = "factory_" + b.tank_type
+	elif b.kind == "airfield":
+		n = "airfield_" + b.plane
+	for candidate: String in [n, b.kind, String(FALLBACK.get(b.kind, "factory"))]:
+		if Sheet.meta(candidate).has("frame") and ResourceLoader.exists(Sheet.DIR + candidate + "_neutral.png"):
+			return candidate
+	return "factory"
 
 
 ## Model metres (x east, y north, z up) to this node's local pixels.
