@@ -1,6 +1,6 @@
 """Capturable buildings, modelled and pre-rendered as isometric sprite sheets (Cycles, render_setup.py camera).
 
-Run:  blender -b --python tools/blender/buildings.py -- <out_dir> [hq factory mine radar]
+Run:  blender -b --python tools/blender/buildings.py -- <out_dir> [hq factory mine radar tech]
 
 For every building <name> writes into <out_dir>:
   <name>_neutral.png / _player.png / _enemy.png  colour sheets (TeamMark material recoloured), frames packed
@@ -16,7 +16,9 @@ origin with its footprint on the x / y axes. The frame size is fitted to the pro
 
 Buildings: hq (command bunker with a UFO launch pad and comms mast), factory (saw-tooth assembly hall, tank door
 facing east, two smokestacks), mine (headframe with a turning sheave wheel, ore conveyor and gold-flecked ore
-pile; 8 looping frames) and radar (control hut and a dish mast; dish turns a full circle in 16 frames).
+pile; 8 looping frames), radar (control hut and a dish mast; dish turns a full circle in 16 frames) and tech
+(research lab with glowing instrument racks, coolant tanks and a sensor spire whose crown spins while a panel
+of status lamps blinks; 8 looping frames).
 """
 import json
 import math
@@ -37,7 +39,7 @@ import render_setup  # noqa: E402
 PPM = 64.0
 MARGIN_PX = 12
 PER_ROW = 8
-# Set BUILDINGS_QUICK=1 for a fast look-dev pass: neutral team, first frame only, few samples.
+# Set BUILDINGS_QUICK=1 for a fast look-dev pass: neutral and player teams, first frame only, few samples.
 QUICK = os.environ.get("BUILDINGS_QUICK") == "1"
 TEAMS = {
     "neutral": (0.45, 0.45, 0.43),
@@ -164,6 +166,7 @@ def materials():
         "metal_high": w("MetalHigh", "metal", (0.045, 0.045, 0.042), mud_height=-1.0),
         "rust": w("Rust", "paint", (0.11, 0.035, 0.012), mud_height=0.3),
         "olive": w("Olive", "paint", (0.16, 0.15, 0.09), mud_height=0.35),
+        "tankpaint": w("TankPaint", "paint", (0.27, 0.265, 0.235), mud_height=0.35),
         "dark": w("InsigniaDark", "insignia", (0.006, 0.006, 0.006), mud_height=0.2),
         "rubber": w("Rubber", "rubber", (0.012, 0.012, 0.012), mud_height=0.3),
         "wood": w("Wood", "wood", (0.1, 0.055, 0.025), mud_height=0.2),
@@ -173,6 +176,7 @@ def materials():
         "glass": plain("Window", (0.02, 0.025, 0.025), rough=0.15, emit=(1.0, 0.7, 0.32), strength=0.9),
         "screen": plain("Screen", (0.02, 0.03, 0.02), rough=0.2, emit=(0.35, 1.0, 0.45), strength=1.2),
         "void": plain("Void", (0.004, 0.004, 0.004), rough=0.95),
+        "lampoff": plain("LampOff", (0.03, 0.03, 0.028), rough=0.3),
         "light": plain("Light", (1.0, 0.9, 0.7), rough=0.3, emit=(1.0, 0.86, 0.6), strength=6.0),
         "redlight": plain("RedLight", (1.0, 0.1, 0.05), rough=0.3, emit=(1.0, 0.12, 0.04), strength=8.0),
     }
@@ -859,7 +863,153 @@ def build_radar(M):
                 smoke=[], lights=lights)
 
 
-BUILDERS = {"hq": build_hq, "factory": build_factory, "mine": build_mine, "radar": build_radar}
+def build_tech(M):
+    """Tech center: a squat concrete lab with instrument racks glowing behind a long window bay, twin coolant
+    tanks piped into its side, a vent chimney, and a sensor spire on the roof with a spinning three-arm crown.
+    Animated: the crown turns and a panel of status lamps blinks (8 looping frames)."""
+    lights = []
+    smoke = []
+    P = pad((1.9, 1.9), M)
+    x0, x1, y0, y1, top = -1.65, 0.65, -0.35, 1.6, 1.5
+    # Lab block with a parapet, battered slightly.
+    P.append(c.poly_z("Lab", [(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.1, top - 0.1, M["concrete"], top_scale=0.97,
+                      bevel=0.03))
+    P.append(c.poly_z("LabRoof", [(x0 + 0.08, y0 + 0.08), (x1 - 0.08, y0 + 0.08), (x1 - 0.08, y1 - 0.08),
+                                  (x0 + 0.08, y1 - 0.08)], top, 0.05, M["concrete_dark"], bevel=0.0))
+    for s in (-1, 1):
+        P.append(c.box(f"ParX{s}", (x1 - x0, 0.08, 0.12), ((x0 + x1) / 2, (y0 + y1) / 2 + s * ((y1 - y0) / 2 - 0.06), top + 0.05),
+                       M["concrete"], bevel=0.008))
+        P.append(c.box(f"ParY{s}", (0.08, y1 - y0, 0.12), ((x0 + x1) / 2 + s * ((x1 - x0) / 2 - 0.06), (y0 + y1) / 2, top + 0.05),
+                       M["concrete"], bevel=0.008))
+    # Window bay along the south face: dark interior, rows of instrument racks with glowing readouts, mullions.
+    bay_x0, bay_x1, bz0, bz1 = x0 + 0.25, x1 - 0.55, 0.55, 1.2
+    P.append(c.box("Bay", ((bay_x1 - bay_x0), 0.08, bz1 - bz0), ((bay_x0 + bay_x1) / 2, y0 - 0.0, (bz0 + bz1) / 2),
+                   M["void"], bevel=0.0))
+    n_racks = 6
+    rw = (bay_x1 - bay_x0) / n_racks
+    rnd = random.Random(21)
+    for i in range(n_racks):
+        rx = bay_x0 + (i + 0.5) * rw
+        P.append(c.box(f"Rack{i}", (rw * 0.8, 0.05, bz1 - bz0 - 0.08), (rx, y0 - 0.03, (bz0 + bz1) / 2), M["steel"],
+                       bevel=0.0))
+        for k in range(4):
+            mat = M["screen"] if rnd.random() < 0.6 else M["glass"]
+            P.append(c.box(f"Readout{i}{k}", (rw * (0.25 + 0.4 * rnd.random()), 0.01, 0.035),
+                           (rx + rnd.uniform(-0.05, 0.05), y0 - 0.06, bz0 + 0.1 + k * 0.13), mat, bevel=0.0))
+    for i in range(n_racks + 1):
+        P.append(c.box(f"Mullion{i}", (0.035, 0.06, bz1 - bz0 + 0.04), (bay_x0 + i * rw, y0 - 0.075, (bz0 + bz1) / 2),
+                       M["steel"], bevel=0.0))
+    P.append(c.box("Sill", (bay_x1 - bay_x0 + 0.1, 0.14, 0.05), ((bay_x0 + bay_x1) / 2, y0 - 0.08, bz0 - 0.03),
+                   M["concrete"], bevel=0.008))
+    P.append(c.box("Lintel", (bay_x1 - bay_x0 + 0.1, 0.12, 0.08), ((bay_x0 + bay_x1) / 2, y0 - 0.07, bz1 + 0.05),
+                   M["team"], bevel=0.008))
+    P.append(c.box("Awning", (bay_x1 - bay_x0 + 0.2, 0.3, 0.03), ((bay_x0 + bay_x1) / 2, y0 - 0.17, bz1 + 0.13),
+                   M["sheet"], bevel=0.0, rot=(-12, 0, 0)))
+    # Door with hazard frame at the east end of the south face.
+    P.append(c.box("LabDoor", (0.4, 0.05, 0.78), (x1 - 0.3, y0 - 0.03, 0.5), M["steel"], bevel=0.006))
+    P += hazard("LabDoorHaz", (x1 - 0.3, y0 - 0.04, 0.95), 0.5, 0.07, "Y", M, n=5)
+    P += lamp("LabDoorLamp", (x1 - 0.3, y0 - 0.1, 1.05), M, lights=lights)
+    # Team band round the east face; status-lamp panel housing on the east face (the lamps blink).
+    P.append(c.box("TeamBandE", (0.02, y1 - y0 - 0.1, 0.12), (x1 + 0.0, (y0 + y1) / 2, 1.3), M["team"], bevel=0.0))
+    panel_c = (x1 + 0.02, 0.7, 0.85)
+    P.append(c.box("LampPanel", (0.05, 0.5, 0.34), panel_c, M["steel"], bevel=0.008))
+    # Roof: vent chimney (smokes), AC units, cable trays, team roof panel.
+    ch = (x0 + 0.35, y1 - 0.35)
+    P.append(c.box("ChimneyBase", (0.32, 0.32, 0.3), (ch[0], ch[1], top + 0.15), M["concrete"], bevel=0.01))
+    P.append(c.cylinder("Chimney", 0.1, 0.9, (ch[0], ch[1], top + 0.6), M["rust"], segments=14))
+    P.append(c.cylinder("ChimneyCap", 0.14, 0.04, (ch[0], ch[1], top + 1.08), M["metal_high"], segments=14))
+    P.append(c.cylinder("ChimneyHole", 0.08, 0.01, (ch[0], ch[1], top + 1.1), M["void"], segments=14))
+    smoke.append([ch[0], ch[1], round(top + 1.12, 3)])
+    for i, (x, y) in enumerate(((x0 + 0.45, y0 + 0.5), (x0 + 0.95, y0 + 0.5))):
+        P.append(c.box(f"AC{i}", (0.36, 0.3, 0.24), (x, y, top + 0.15), M["sheet"], bevel=0.015))
+        P.append(c.cylinder(f"ACFan{i}", 0.1, 0.02, (x, y, top + 0.27), M["dark"], segments=14))
+    P.append(c.box("RoofTeam", (0.6, 0.6, 0.008), (x1 - 0.45, y0 + 0.5, top + 0.03), M["team"], bevel=0.0))
+    P.append(c.box("RoofTeamIn", (0.42, 0.42, 0.01), (x1 - 0.45, y0 + 0.5, top + 0.032), M["dark"], bevel=0.0))
+    # Sensor spire: braced steel post on the roof (the crown is animated below).
+    sp = (-0.55, 1.05)
+    P.append(c.box("SpireBase", (0.4, 0.4, 0.12), (sp[0], sp[1], top + 0.06), M["steel_high"], bevel=0.01))
+    P.append(c.cylinder("SpirePost", 0.06, 1.25, (sp[0], sp[1], top + 0.7), M["steel_high"], segments=12,
+                        radius_top=0.035))
+    for k in range(3):
+        a = k * 2 * math.pi / 3 + 0.3
+        P.append(beam(f"SpireStay{k}", (sp[0] + 0.32 * math.cos(a), sp[1] + 0.32 * math.sin(a), top + 0.02),
+                      (sp[0], sp[1], top + 0.85), 0.025, M["metal_high"]))
+    for k, z in enumerate((top + 0.45, top + 0.9)):
+        P.append(c.cylinder(f"SpireBand{k}", 0.065, 0.06, (sp[0], sp[1], z), M["team"], segments=12))
+    P.append(c.cylinder("SpireTip", 0.03, 0.06, (sp[0], sp[1], top + 1.5), M["redlight"], segments=10))
+    lights.append([sp[0], sp[1], round(top + 1.5, 3)])
+    # Coolant tanks on the east, on a steel cradle, banded in team colour and piped into the lab wall.
+    for i, ty in enumerate((1.0, 0.15)):
+        tx, r, h = 1.25, 0.3, 1.2
+        P.append(c.box(f"TankCradle{i}", (0.7, 0.7, 0.12), (tx, ty, 0.16), M["steel"], bevel=0.01))
+        P.append(c.cylinder(f"Coolant{i}", r, h, (tx, ty, 0.22 + h / 2), M["tankpaint"], segments=28))
+        dome = c.cylinder(f"CoolantDome{i}", r, 0.18, (tx, ty, 0.22 + h + 0.09), M["tankpaint"], segments=28,
+                          radius_top=r * 0.45)
+        P.append(dome)
+        P.append(c.cylinder(f"CoolantValve{i}", 0.05, 0.1, (tx, ty, 0.22 + h + 0.22), M["metal_high"], segments=10))
+        for k, z in enumerate((0.45, 1.05)):
+            P.append(c.cylinder(f"CoolantBand{i}{k}", r + 0.008, 0.07, (tx, ty, z),
+                                M["team"] if k == 0 else M["metal"], segments=28))
+        P.append(c.box(f"CoolantLabel{i}", (0.01, 0.22, 0.16), (tx + r - 0.0, ty, 0.78), M["dark"], bevel=0.0,
+                       rot=(0, 0, 0)))
+        P.append(c.box(f"CoolantSign{i}", (0.012, 0.16, 0.1), (tx + r + 0.004, ty, 0.78), M["team"], bevel=0.0,
+                       rot=(45, 0, 0)))
+        # Pipe from the tank into the lab: out, across, into the wall.
+        P.append(c.cylinder(f"CoolPipe{i}", 0.045, tx - x1 - r + 0.05, ((tx - r + x1) / 2, ty, 0.95 - 0.2 * i),
+                            M["rust"] if i else M["metal"], axis="X", segments=12))
+        P.append(c.box(f"CoolFlange{i}", (0.04, 0.13, 0.13), (x1 + 0.05, ty, 0.95 - 0.2 * i), M["metal"], bevel=0.0))
+    P.append(beam("TankLadder", (1.25 + 0.31, 1.0 - 0.1, 0.2), (1.25 + 0.31, 1.0 - 0.1, 1.5), 0.03, M["metal_high"]))
+    P.append(c.cylinder("Frost", 0.05, 0.2, (1.25, 0.15 + 0.3, 0.3), M["metal"], axis="Y", segments=10))
+    # Yard: cable drum, crates, barrels, sandbags, lamp post.
+    P.append(c.cylinder("CableDrum", 0.24, 0.22, (-1.2, -1.2, 0.34), M["wood"], axis="Y", segments=18))
+    P.append(c.cylinder("CableCoil", 0.19, 0.2, (-1.2, -1.2, 0.34), M["dark"], axis="Y", segments=18))
+    P.append(c.box("Crate1", (0.36, 0.3, 0.26), (0.2, -1.35, 0.23), M["olive"], bevel=0.012, rot=(0, 0, 10)))
+    P.append(c.box("Crate2", (0.3, 0.26, 0.22), (0.25, -1.3, 0.47), M["olive"], bevel=0.012, rot=(0, 0, -6)))
+    P += barrel("TechBarrel", (1.5, -0.6, 0.1), M["rust"], M["metal"])
+    P += barrel("TechBarrel2", (1.5, -0.95, 0.1), M["tankpaint"], M["team"])
+    P += sandbags("TechSb", (-1.75, -0.6), (-1.75, -1.6), 2, M["sandbag"], seed=14)
+    P.append(beam("TechPole", (0.95, -1.55, 0.1), (0.95, -1.55, 1.5), 0.045, M["steel"]))
+    P += lamp("TechPoleLamp", (0.95, -1.55, 1.52), M, lights=lights)
+    body = build_object(P, "Tech")
+
+    # Animated: three-arm sensor crown (turns one arm spacing per loop) and blinking status lamps.
+    C = [c.cylinder("CrownHub", 0.08, 0.14, (0, 0, 0), M["steel_high"], segments=14)]
+    C.append(ring("CrownRing", 0.36, 0.32, 0.03, M["team"], axis="Z"))
+    for k in range(3):
+        a = k * 2 * math.pi / 3
+        ux, uy = math.cos(a), math.sin(a)
+        C.append(beam(f"CrownArm{k}", (0, 0, 0), (ux * 0.36, uy * 0.36, 0), 0.03, M["metal_high"]))
+        C.append(c.box(f"CrownPod{k}", (0.14, 0.08, 0.1), (ux * 0.4, uy * 0.4, 0), M["steel_high"], bevel=0.01,
+                       rot=(0, 0, math.degrees(a))))
+        C.append(c.box(f"CrownLens{k}", (0.02, 0.07, 0.05), (ux * 0.475, uy * 0.475, 0), M["screen"], bevel=0.0,
+                       rot=(0, 0, math.degrees(a))))
+    crown = build_object(C, "Crown")
+    crown.location = (sp[0], sp[1], top + 1.32)
+    crown.rotation_mode = "XYZ"
+    lamps = []
+    for r_ in range(2):
+        for k in range(3):
+            y = panel_c[1] - 0.15 + k * 0.15
+            z = panel_c[2] - 0.07 + r_ * 0.14
+            lamp_ob = c.cylinder(f"Blink{r_}{k}", 0.035, 0.03, (0, 0, 0), M["light"], axis="X", segments=12)
+            lamp_ob = build_object([lamp_ob], f"Blink{r_}{k}")
+            lamp_ob.location = (panel_c[0] + 0.035, y, z)
+            lamps.append(lamp_ob)
+    lights.append([round(panel_c[0] + 0.05, 3), panel_c[1], panel_c[2]])
+    on = [M["screen"], M["light"], M["redlight"]]
+    frames = 8
+
+    def anim(f):
+        crown.rotation_euler = (0, 0, f * (2 * math.pi / 3) / frames)
+        for i, ob in enumerate(lamps):
+            lit = (f + i * 3) % 8 < (3 if i % 2 else 5)
+            ob.material_slots[0].material = on[i % 3] if lit else M["lampoff"]
+
+    return dict(objects=[body, crown] + lamps, frames=frames, fps=8, anim=anim, footprint=[2, 2], height_m=2.8,
+                smoke=smoke, lights=lights)
+
+
+BUILDERS = {"hq": build_hq, "factory": build_factory, "mine": build_mine, "radar": build_radar, "tech": build_tech}
 
 # --- Rendering ----------------------------------------------------------------------------------------
 

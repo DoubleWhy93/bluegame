@@ -2,7 +2,7 @@ class_name CommanderAI
 extends Node
 ## Computer commander for one team.
 ## Tank control is deliberately simple: new tanks walk to a goal building and fight whatever they meet.
-## The thinking goes into turret placement, UFO waves and fighter strikes.
+## The thinking goes into turret placement, UFO waves, fighter strikes, factory tank mixes and tech upgrades.
 
 var game: Game
 var team := Team.ENEMY
@@ -10,6 +10,7 @@ var _turret_timer := 4.0
 var _strike_timer := 6.0
 var _ufo_timer := 1.0
 var _ufo_wait := 0.0
+var _tech_timer := 5.0
 
 
 func opponent() -> int:
@@ -25,6 +26,10 @@ func _process(delta: float) -> void:
 	if _strike_timer <= 0.0:
 		_strike_timer = 3.0
 		_think_strike()
+	_tech_timer -= delta
+	if _tech_timer <= 0.0:
+		_tech_timer = 4.0
+		_think_tech()
 	_ufo_wait += delta
 	_ufo_timer -= delta
 	if _ufo_timer <= 0.0:
@@ -34,6 +39,45 @@ func _process(delta: float) -> void:
 
 func on_tank_spawned(t: Tank) -> void:
 	assign_tank(t)
+
+
+## A factory just finished a tank: choose what it builds next, weighted by what the enemy fields.
+func on_factory_produced(f: Building) -> void:
+	var weights := {"battle": 4.5, "flame": 2.0, "siege": 2.0, "flak": 1.0}
+	if game.count_turrets(opponent()) >= 3:
+		weights.siege = 3.5
+	var their_air := game.count_units(opponent(), true)
+	var my_flak := 0
+	for u in game.units:
+		if u.team == team and u is Tank and (u as Tank).kind == "flak":
+			my_flak += 1
+	if their_air > 0 and my_flak < 2:
+		weights.flak = 4.0
+	var total := 0.0
+	for w: float in weights.values():
+		total += w
+	var r := randf() * total
+	for kind: String in weights:
+		r -= float(weights[kind])
+		if r <= 0.0:
+			f.tank_type = kind
+			return
+
+
+## Spend tech points upgrading the factory nearest the front.
+func _think_tech() -> void:
+	var front := game.team_hq_position(opponent())
+	var best: Building = null
+	var best_d := INF
+	for b in game.buildings:
+		if b.team != team or b.kind != "factory" or b.upgrade_cost() < 0:
+			continue
+		var d := b.flat_distance_to(front) + b.tier * 30.0
+		if d < best_d:
+			best_d = d
+			best = b
+	if best != null:
+		game.upgrade_factory(team, best)
 
 
 ## Send a tank to the nearest building worth taking. Economy buildings and weakened buildings are preferred.

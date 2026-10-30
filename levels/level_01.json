@@ -125,6 +125,22 @@
     24,
     5
    ]
+  },
+  {
+   "type": "tech",
+   "team": "neutral",
+   "cell": [
+    9,
+    1
+   ]
+  },
+  {
+   "type": "tech",
+   "team": "neutral",
+   "cell": [
+    29,
+    21
+   ]
   }
  ]
 }

@@ -1,12 +1,21 @@
 class_name Tank
 extends Unit
-## Ground unit produced by factories. Follows grid paths and can fire on the move.
+## Ground unit produced by factories. Follows grid paths and can fire on the move (except siege tanks).
 ##
-## Combat works like a WWII RTS: the turret has to traverse onto a target before firing, shells fly
-## and can miss, and hits roll penetration against front, side or rear armour depending on where the
-## shot came from. Badly damaged tanks lose engine power; destroyed ones leave a burning wreck.
+## Every tank has a type (Defs.TANKS: battle, flame, siege, flak) and a tier (1-3) set by the factory
+## that built it. The turret has to traverse onto a target before firing. Battle tank shells fly and can
+## miss, and hits roll penetration against front, side or rear armour depending on where the shot came
+## from. Badly damaged tanks lose engine power; destroyed ones leave a burning wreck.
 
+var kind := "battle"
+var tier := 1
+var weapon := "shell"
 var pen := 100.0
+var min_range := 0.0
+var splash := 0.0
+var cone := 30.0
+var deploy_time := 0.0
+var ground_factor := 1.0
 var armor_front := 110.0
 var armor_side := 60.0
 var armor_rear := 40.0
@@ -16,12 +25,22 @@ var hull_yaw := 0.0
 var turret_yaw := 0.0
 var _repath := 0.0
 var _ai_timer := 0.0
+## Seconds a siege tank has been standing still (it must stop before it can fire).
+var _still := 0.0
 
 
-func setup(p_game: Game, p_team: int) -> void:
+func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
 	game = p_game
 	team = p_team
-	var d: Dictionary = Defs.TANK
+	kind = p_kind
+	tier = p_tier
+	var d := Defs.tank_stats(kind, tier)
+	weapon = d.weapon
+	min_range = float(d.get("min_range", 0.0))
+	splash = float(d.get("splash", 0.0))
+	cone = float(d.get("cone", 30.0))
+	deploy_time = float(d.get("deploy", 0.0))
+	ground_factor = float(d.get("ground_factor", 1.0))
 	max_hp = d.hp
 	hp = max_hp
 	speed = d.speed
@@ -33,14 +52,32 @@ func setup(p_game: Game, p_team: int) -> void:
 	armor_side = d.armor_side
 	armor_rear = d.armor_rear
 	turret_speed = deg_to_rad(float(d.turret_speed))
-	radius = 0.7
-	bar_height = 1.9
-	explosion_size = 1.6
+	radius = 0.6 + 0.08 * tier
+	bar_height = 1.7 + 0.15 * tier
+	explosion_size = 1.4 + 0.2 * tier
 	view = TankView.new()
 	(view as TankView).setup(self)
 
 
+func display_name() -> String:
+	return "%s T%d" % [String(Defs.TANKS[kind].name), tier]
+
+
+## Lower = preferred, INF = can't attack. Each type has its favourite targets.
 func target_priority(e: Entity) -> float:
+	match weapon:
+		"flak":
+			if e.is_air:
+				return -10.0
+			return 2.0 if e is Unit else (4.0 if e is Turret else 12.0)
+		"artillery":
+			if e.is_air:
+				return INF
+			return -2.0 if e is Turret else (0.0 if e is Building else 4.0)
+		"flame":
+			if e.is_air:
+				return INF
+			return 0.0 if e is Unit else (0.5 if e is Turret else 6.0)
 	if e.is_air:
 		return INF
 	if e is Unit:
@@ -48,6 +85,11 @@ func target_priority(e: Entity) -> float:
 	if e is Turret:
 		return 1.5
 	return 12.0 if e.team == Team.NEUTRAL else 10.0
+
+
+func _in_range(e: Entity) -> bool:
+	var d := e.flat_distance_to(global_position)
+	return d <= attack_range and d >= min_range
 
 
 func move_to(p: Vector3) -> void:
@@ -123,7 +165,9 @@ func _update_movement(delta: float) -> void:
 
 	var move_speed := speed * (0.45 if engine_damaged() else 1.0)
 	var vel := Vector3.ZERO
-	if is_moving():
+	# Siege tanks stop and dig in while they have something in range.
+	var holding := weapon == "artillery" and current_target != null
+	if is_moving() and not holding:
 		var to := waypoints[waypoint_index] - global_position
 		to.y = 0.0
 		if to.length() < 0.35:
@@ -147,14 +191,72 @@ func _update_movement(delta: float) -> void:
 		var t := current_target.aim_point() - global_position
 		aim_yaw = atan2(-t.x, -t.z)
 	turret_yaw = rotate_toward(turret_yaw, aim_yaw, turret_speed * delta)
+	_still = _still + delta if vel.length() < 0.1 else 0.0
 
 
 func _ready_to_fire(target: Entity) -> bool:
+	if weapon == "artillery" and _still < deploy_time:
+		return false
 	var t := target.aim_point() - global_position
-	return absf(angle_difference(turret_yaw, atan2(-t.x, -t.z))) < deg_to_rad(4.0)
+	var tolerance := 15.0 if weapon == "flame" or weapon == "flak" else 4.0
+	return absf(angle_difference(turret_yaw, atan2(-t.x, -t.z))) < deg_to_rad(tolerance)
 
 
 func _fire(target: Entity) -> void:
+	match weapon:
+		"flame":
+			_fire_flame()
+		"artillery":
+			_fire_artillery(target)
+		"flak":
+			_fire_flak(target)
+		_:
+			_fire_shell(target)
+	(view as TankView).on_fired()
+
+
+## Burns every hostile ground entity in a cone in front of the nozzle. Ignores armour.
+func _fire_flame() -> void:
+	var muzzle := muzzle_position()
+	var forward := Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw))
+	Fx.flame_jet(game.world, muzzle, forward, attack_range)
+	for list: Array in [game.units, game.turrets, game.buildings]:
+		for e: Entity in list.duplicate():
+			if not is_instance_valid(e) or not e.is_alive() or e.is_air or not Team.hostile(team, e.team):
+				continue
+			if e.flat_distance_to(global_position) > attack_range:
+				continue
+			var to := e.global_position - global_position
+			to.y = 0.0
+			if e is Building or to.length() < 0.5 or rad_to_deg(forward.angle_to(to.normalized())) <= cone:
+				e.take_damage(damage, team)
+
+
+## Lobs a shell at the target's position; it scatters more at long range and splashes on landing.
+func _fire_artillery(target: Entity) -> void:
+	var muzzle := muzzle_position()
+	var d := target.flat_distance_to(global_position)
+	var a := randf() * TAU
+	var spread := randf() * 1.6 * d / attack_range
+	var point := Vector3(target.global_position.x, 0.0, target.global_position.z)
+	if target is Building:
+		point = (target as Building).closest_point(global_position, 0.8)
+	point += Vector3(cos(a), 0.0, sin(a)) * spread
+	Shell.lob(game, team, muzzle, point, damage, splash)
+	Fx.muzzle_flash(game.world, muzzle, 1.6)
+	Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
+
+
+func _fire_flak(target: Entity) -> void:
+	var muzzle := muzzle_position()
+	var hit := target.aim_point()
+	Fx.muzzle_flash(game.world, muzzle, 0.6)
+	Fx.tracer(game.world, muzzle, hit, Color(2.2, 1.6, 0.8), 0.05)
+	Fx.explosion(game.world, hit, 0.45)
+	target.take_damage(damage * (1.0 if target.is_air else ground_factor), team, false)
+
+
+func _fire_shell(target: Entity) -> void:
 	var acc: Dictionary = Defs.ACCURACY
 	var d := target.flat_distance_to(global_position)
 	var chance := lerpf(float(acc.near), float(acc.far), clampf(d / attack_range, 0.0, 1.0))
@@ -166,12 +268,11 @@ func _fire(target: Entity) -> void:
 	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
 	Fx.muzzle_flash(game.world, muzzle, 1.1)
 	Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
-	(view as TankView).on_fired()
 
 
 ## Muzzle tip in world space, from the sprite sheet's turret pivot and gun length.
 func muzzle_position() -> Vector3:
-	var d := TankView.data(team)
+	var d := TankView.data(team, kind, tier)
 	var piv: Array = d.get("pivot", [0, 0, 0.7])
 	var m: Array = d.get("muzzle", [1.6, 0.8])
 	var pivot := global_position + Vector3(-sin(hull_yaw), 0.0, -cos(hull_yaw)) * float(piv[1])

@@ -2,8 +2,10 @@ class_name Hud
 extends CanvasLayer
 ## Screen UI: resources, command bar, hints, toasts, health bars and the end screen.
 
-const PANEL_BG := Color(0.05, 0.08, 0.12, 0.84)
-const ACCENT := Color(0.3, 0.65, 1.0)
+const PANEL_BG := Color(0.07, 0.065, 0.06, 0.86)
+const ACCENT := Color(1.0, 0.7, 0.25)
+## Sprite frame used for icons: the unit seen from the front-right.
+const ICON_FRAME := 20
 
 var game: Game
 var _gold_label: Label
@@ -14,6 +16,19 @@ var _toast: Label
 var _toast_left := 0.0
 var _buttons := {}
 var _strike_button: Button
+var _strike_label: Label
+var _ufo_button: Button
+var _ufo_label: Label
+var _tech_label: Label
+var _factory_panel: PanelContainer
+var _factory_title: Label
+var _factory_info: Label
+var _type_buttons := {}
+var _type_icons := {}
+var _upgrade_button: Button
+var _upgrade_label: Label
+var _shown_factory: Building
+var _shown_tier := -1
 var _end_layer: CenterContainer
 var _end_title: Label
 var _end_sub: Label
@@ -48,6 +63,8 @@ func _ready() -> void:
 	res_box.add_child(_gold_label)
 	_income_label = _label("", 14, Color(0.75, 0.8, 0.85))
 	res_box.add_child(_income_label)
+	_tech_label = _label("", 15, Color(0.55, 0.9, 1.0))
+	res_box.add_child(_tech_label)
 	top.add_child(_spacer(true))
 	var obj := _panel()
 	top.add_child(obj)
@@ -58,7 +75,7 @@ func _ready() -> void:
 	top.add_child(_spacer(true))
 	var help := _panel()
 	top.add_child(help)
-	help.add_child(_label("WASD / edges: pan   Wheel: zoom\nDrag: select   Right-click: move / attack\nQ: all tanks   1-3: turrets   F: strike", 13, Color(0.7, 0.75, 0.8)))
+	help.add_child(_label("WASD / edges: pan   Wheel: zoom\nDrag: select   Right-click: move / attack\nQ: all tanks   E: UFO   1-3: turrets   F: strike\nClick a factory: build type, U: upgrade, right-click: rally", 13, Color(0.7, 0.75, 0.8)))
 
 	var toast_row := CenterContainer.new()
 	toast_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -70,6 +87,39 @@ func _ready() -> void:
 	toast_row.add_child(_toast)
 
 	column.add_child(_spacer(false))
+
+	# Factory panel, shown above the command bar while one of your factories is selected.
+	var factory_row := CenterContainer.new()
+	factory_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_child(factory_row)
+	_factory_panel = _panel()
+	_factory_panel.visible = false
+	factory_row.add_child(_factory_panel)
+	var fbox := VBoxContainer.new()
+	fbox.add_theme_constant_override("separation", 6)
+	_factory_panel.add_child(fbox)
+	_factory_title = _label("", 17, ACCENT)
+	fbox.add_child(_factory_title)
+	_factory_info = _label("", 13, Color(0.75, 0.8, 0.85))
+	fbox.add_child(_factory_info)
+	var types := HBoxContainer.new()
+	types.add_theme_constant_override("separation", 8)
+	fbox.add_child(types)
+	for kind: String in Defs.TANK_ORDER:
+		var icon := SheetIcon.make(54)
+		var tb := _icon_button(icon, String(Defs.TANKS[kind].name))
+		tb.pressed.connect(func() -> void:
+			if game.selected_building != null:
+				game.set_factory_type(Team.PLAYER, game.selected_building, kind))
+		types.add_child(tb)
+		_type_buttons[kind] = tb
+		_type_icons[kind] = icon
+	_upgrade_button = _icon_button(null, "")
+	_upgrade_label = _upgrade_button.get_meta("label")
+	_upgrade_button.pressed.connect(func() -> void:
+		if game.selected_building != null and not game.upgrade_factory(Team.PLAYER, game.selected_building):
+			toast("Not enough tech points.", Color(1, 0.6, 0.4)))
+	types.add_child(_upgrade_button)
 
 	var hint_row := CenterContainer.new()
 	hint_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -97,12 +147,21 @@ func _ready() -> void:
 	var i := 1
 	for kind: String in Defs.TURRET_ORDER:
 		var def: Dictionary = Defs.TURRETS[kind]
-		var b := _button("%s\n$%d   [%d]" % [def.name, def.cost, i])
+		var sheet := "turret_" + kind
+		var icon := SheetIcon.make(54)
+		icon.add_layer(sheet, sheet + "_base", "", 0, "base_frame", "base_anchor")
+		icon.add_layer(sheet, sheet + "_head", "player", ICON_FRAME)
+		var b := _icon_button(icon, "%s\n$%d   [%d]" % [def.name, def.cost, i])
 		b.pressed.connect(game.begin_build.bind(kind))
 		buttons.add_child(b)
 		_buttons[kind] = b
 		i += 1
-	_strike_button = _button("")
+	_ufo_button = _icon_button(SheetIcon.make(54).add_layer("ufo", "ufo", "player", 0), "")
+	_ufo_label = _ufo_button.get_meta("label")
+	_ufo_button.pressed.connect(game.select_ufo)
+	buttons.add_child(_ufo_button)
+	_strike_button = _icon_button(SheetIcon.make(54).add_layer("fighter", "fighter", "player", 26), "")
+	_strike_label = _strike_button.get_meta("label")
 	_strike_button.pressed.connect(game.begin_strike)
 	buttons.add_child(_strike_button)
 	bottom.add_child(_spacer(true))
@@ -117,15 +176,21 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	var g := int(game.gold[Team.PLAYER])
 	_gold_label.text = "$ %d" % g
-	_income_label.text = "+%d / sec from gold mines" % int(game.income(Team.PLAYER))
+	_income_label.text = "+%.1f / sec from gold mines" % game.income(Team.PLAYER)
+	_tech_label.text = "Tech %d   (+%.1f / sec from tech centers)" % [int(game.tech[Team.PLAYER]), game.tech_rate(Team.PLAYER)]
 	for kind: String in _buttons:
 		var b: Button = _buttons[kind]
 		b.disabled = g < int(Defs.TURRETS[kind].cost)
 		b.modulate = Color(0.6, 1.0, 1.0) if game.build_mode == kind else Color.WHITE
 	var charges := int(game.strike_charges[Team.PLAYER])
-	_strike_button.text = "Fighter Strike\n%d ready   [F]" % charges
+	_strike_label.text = "Fighter Strike\n%d ready   [F]" % charges
 	_strike_button.disabled = charges <= 0
 	_strike_button.modulate = Color(0.6, 1.0, 1.0) if game.strike_mode else Color.WHITE
+
+	var my_ufos := game.count_units(Team.PLAYER, true)
+	_ufo_label.text = "UFO\n%s   [E]" % ("ready" if my_ufos > 0 else "rebuilding")
+	_ufo_button.disabled = my_ufos == 0
+	_update_factory_panel()
 
 	var tanks := 0
 	var ufos := 0
@@ -134,7 +199,10 @@ func _process(delta: float) -> void:
 			ufos += 1
 		else:
 			tanks += 1
-	if tanks + ufos == 0:
+	var sb := game.selected_building
+	if tanks + ufos == 0 and sb != null:
+		_selection_label.text = "%s\nHP %d / %d" % [sb.display_name(), int(sb.hp), int(sb.max_hp)]
+	elif tanks + ufos == 0:
 		_selection_label.text = "Nothing selected\nYour army: %d tanks, %d UFOs" % [game.count_units(Team.PLAYER, false), game.count_units(Team.PLAYER, true)]
 	else:
 		_selection_label.text = "Selected\n%d tanks, %d UFOs" % [tanks, ufos]
@@ -142,6 +210,38 @@ func _process(delta: float) -> void:
 	if _toast_left > 0.0:
 		_toast_left -= delta / maxf(Engine.time_scale, 0.001)
 		_toast.modulate.a = clampf(_toast_left, 0.0, 1.0)
+
+
+func _update_factory_panel() -> void:
+	var f := game.selected_building
+	var show := f != null and f.kind == "factory" and f.team == Team.PLAYER
+	_factory_panel.visible = show
+	if not show:
+		_shown_factory = null
+		return
+	if f != _shown_factory or f.tier != _shown_tier:
+		# Icons show the tanks this factory would build at its current tier.
+		_shown_factory = f
+		_shown_tier = f.tier
+		for kind: String in _type_icons:
+			var icon: SheetIcon = _type_icons[kind]
+			var sheet := TankView.sheet_name(Team.PLAYER, kind, f.tier)
+			icon.clear()
+			icon.add_layer(sheet, sheet + "_hull", "", ICON_FRAME)
+			icon.add_layer(sheet, sheet + "_turret", "", ICON_FRAME)
+	_factory_title.text = "Tank Factory  -  Tier %d" % f.tier
+	var cost := f.upgrade_cost()
+	_factory_info.text = "Building: %s   (next in %ds)   Right-click the ground to set the rally point." % [
+		String(Defs.TANKS[f.tank_type].name), int(ceilf(f.production_interval() - f.timer))]
+	for kind: String in _type_buttons:
+		var b: Button = _type_buttons[kind]
+		b.modulate = Color(0.6, 1.0, 1.0) if f.tank_type == kind else Color.WHITE
+	if cost < 0:
+		_upgrade_label.text = "Max tier"
+		_upgrade_button.disabled = true
+	else:
+		_upgrade_label.text = "Upgrade to T%d\n%d tech   [U]" % [f.tier + 1, cost]
+		_upgrade_button.disabled = float(game.tech[Team.PLAYER]) < cost
 
 
 func toast(text: String, color := Color.WHITE) -> void:
@@ -215,6 +315,27 @@ func _spacer(horizontal: bool) -> Control:
 	return c
 
 
+## A command button with a sprite icon above its label (the label is stored as meta "label").
+func _icon_button(icon: Control, text: String) -> Button:
+	var b := _button("")
+	b.custom_minimum_size = Vector2(132, 104 if icon != null else 58)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 2)
+	b.add_child(box)
+	if icon != null:
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		box.add_child(icon)
+	var l := _label(text, 13, Color(0.9, 0.9, 0.88))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(l)
+	b.set_meta("label", l)
+	return b
+
+
 func _button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -222,10 +343,10 @@ func _button(text: String) -> Button:
 	b.custom_minimum_size = Vector2(140, 58)
 	b.add_theme_font_size_override("font_size", 15)
 	var states := {
-		"normal": Color(0.12, 0.18, 0.26),
-		"hover": Color(0.17, 0.27, 0.4),
-		"pressed": Color(0.1, 0.35, 0.55),
-		"disabled": Color(0.1, 0.11, 0.13),
+		"normal": Color(0.16, 0.15, 0.13),
+		"hover": Color(0.26, 0.23, 0.18),
+		"pressed": Color(0.4, 0.3, 0.12),
+		"disabled": Color(0.1, 0.1, 0.09),
 	}
 	for state: String in states:
 		var sb := StyleBoxFlat.new()

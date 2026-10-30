@@ -31,6 +31,25 @@ static func tracer(_parent: Node, from: Vector3, to: Vector3, color := Color(2.0
 	tw.tween_callback(line.queue_free)
 
 
+## A gout of flame from `from` along `dir` (world, flat), reaching `reach` metres.
+static func flame_jet(_parent: Node, from: Vector3, dir: Vector3, reach: float) -> void:
+	var a := WorldView.to_screen(from)
+	var b := WorldView.to_screen(from + dir * reach)
+	var screen_dir := (b - a).normalized()
+	var life := 0.45
+	var p := _burst(a, 28, life, Color(3.0, 2.0, 0.8, 0.95), Color(0.5, 0.12, 0.03, 0.0), a.distance_to(b) / life * 1.3, 12.0)
+	p.explosiveness = 0.2
+	p.direction = screen_dir
+	p.gravity = Vector2(0, -60)
+	p.scale_amount_min = 0.3
+	p.scale_amount_max = 0.7
+	p.scale_amount_curve = _grow_curve(0.4, 1.6)
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	p.material = mat
+	_flash(a.lerp(b, 0.5), Color(1.0, 0.55, 0.2), 1.6, reach * 0.8, 0.35)
+
+
 ## A streak that follows a projectile; update with set_streak().
 static func streak(color := Color(2.2, 1.6, 0.7)) -> Line2D:
 	var line := Line2D.new()

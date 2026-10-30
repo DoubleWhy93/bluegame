@@ -12,14 +12,22 @@ spend gold on turrets, and redirect auto-produced armies instead of building bas
 
 Open the folder in Godot 4.7+ (Project Manager → Import → select `project.godot`) and press F5.
 
-## How to play (milestone 1)
+## How to play
 
 - **Goal:** capture the enemy HQ (red, east). You lose if yours is captured.
 - **Capturing:** bring a building to 0 HP and it switches to your side.
-- **Buildings:** HQ spawns UFOs · Tank Factory spawns tanks · Gold Mine earns gold · Radar earns fighter strikes.
+- **Buildings:** HQ spawns UFOs · Tank Factory spawns tanks · Gold Mine earns gold · Radar earns fighter strikes ·
+  Tech Center earns tech points.
+- **Factories:** click one of yours to choose what it builds and to upgrade it. Right-click the ground to set its
+  rally point (集结点), where new tanks gather.
+  - Tank types: **Battle** (cannon, armour penetration), **Flame** (short-range cone that ignores armour, great
+    against turrets and buildings), **Siege** (long-range lobbed shells with splash; has a minimum range and must
+    stop to fire), **Flak** (rapid-fire anti-air that also chips at ground targets).
+  - Tiers 1–3: spend tech points to upgrade a factory; higher tiers build tougher, harder-hitting tanks.
+    A captured factory drops back to tier 1.
 - **Turrets** go on any open cell touching one of your buildings or turrets, so you can chain them outward.
   Gun and Cannon hit ground only, AA hits air only. A cell with a parked tank can't be built on.
-- **Tank combat** (WWII-RTS style): turrets must traverse onto a target before firing; shells fly and can miss
+- **Tank combat:** turrets must traverse onto a target before firing; shells fly and can miss
   (worse at range and on the move); hits roll penetration against front / side / rear armour, so flanking pays off.
   Below 30% HP a tank's engine is damaged (slow, smoking); destroyed tanks leave burning wrecks.
 - **UFOs:** each HQ has exactly one. A new one is built only after it dies, and it is destroyed if its HQ is captured.
@@ -33,6 +41,9 @@ Open the folder in Godot 4.7+ (Project Manager → Import → select `project.go
 | Left-click / drag | Select units (Shift adds) |
 | Right-click | Move, or attack what's under the cursor |
 | Q | Select all tanks |
+| E | Select your UFO |
+| Click a factory, then U | Upgrade it (tech points) |
+| Click a factory, then right-click | Set its rally point |
 | 1 / 2 / 3 | Place Gun / AA / Cannon turret |
 | F | Fighter strike (from radar) |
 | Esc | Cancel / deselect |

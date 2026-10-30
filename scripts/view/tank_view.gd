@@ -3,8 +3,10 @@ extends Node2D
 ## Draws a Tank from its pre-rendered sheets: 32-direction hull and turret layers with normal maps,
 ## exhaust from its stacks, damage smoke, recoil, and a burning wreck that outlives the tank.
 
-## Sprite sheet per team (tools/blender/tank_*.py rendered by tools/blender/sprites.py).
-const SHEETS := {Team.PLAYER: "scrapper", Team.ENEMY: "warden"}
+## Sheets are named <faction>_<type>_t<tier> (tools/blender/vehicles_*.py rendered by sprites.py).
+const FACTIONS := {Team.PLAYER: "player", Team.ENEMY: "enemy"}
+## Used when a type/tier hasn't been rendered yet.
+const FALLBACK := {Team.PLAYER: "scrapper", Team.ENEMY: "warden"}
 
 var tank: Tank
 var _name := ""
@@ -16,18 +18,26 @@ var _recoil := 0.0
 var _ring_r := 1.05
 
 
-static func data(team: int) -> Dictionary:
-	return Sheet.meta(SHEETS.get(team, "scrapper"))
+static func sheet_name(team: int, kind: String, tier: int) -> String:
+	var n := "%s_%s_t%d" % [FACTIONS.get(team, "player"), kind, tier]
+	# A sheet counts once it has been rendered (its json has a frame grid and the hull image exists).
+	if Sheet.meta(n).has("frames") and ResourceLoader.exists(Sheet.DIR + n + "_hull.png"):
+		return n
+	return String(FALLBACK.get(team, "scrapper"))
+
+
+static func data(team: int, kind: String, tier: int) -> Dictionary:
+	return Sheet.meta(sheet_name(team, kind, tier))
 
 
 func setup(p_tank: Tank) -> void:
 	tank = p_tank
-	_name = SHEETS.get(tank.team, "scrapper")
+	_name = sheet_name(tank.team, tank.kind, tank.tier)
 	_hull = Sheet.sprite(_name, "", "frame", "anchor", _name + "_hull")
 	add_child(_hull)
 	_turret = Sheet.sprite(_name, "", "frame", "anchor", _name + "_turret")
 	add_child(_turret)
-	for i in (data(tank.team).get("exhaust", []) as Array).size():
+	for i in (Sheet.meta(_name).get("exhaust", []) as Array).size():
 		var p := Fx.exhaust()
 		add_child(p)
 		_exhaust.append(p)
@@ -54,10 +64,10 @@ func _update() -> void:
 	position = Iso.to_screen(ground)
 	_hull.frame = Iso.frame_of(tank.hull_yaw)
 	_turret.frame = Iso.frame_of(tank.turret_yaw)
-	var piv: Array = data(tank.team).get("pivot", [0, 0, 0])
+	var piv: Array = Sheet.meta(_name).get("pivot", [0, 0, 0])
 	var pivot := Iso.forward(tank.hull_yaw) * float(piv[1]) - Iso.forward(tank.turret_yaw) * _recoil * 0.12
 	_turret.position = Iso.to_screen(pivot)
-	var stacks: Array = data(tank.team).get("exhaust", [])
+	var stacks: Array = Sheet.meta(_name).get("exhaust", [])
 	for i in _exhaust.size():
 		var p: Array = stacks[i]
 		var g := Iso.forward(tank.hull_yaw) * float(p[1]) + Iso.forward(tank.hull_yaw - PI / 2) * float(p[0])

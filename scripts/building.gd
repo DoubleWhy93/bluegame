@@ -8,6 +8,11 @@ var size := Vector2i.ONE
 var timer := 0.0
 ## +1 if units leave through the east side, -1 for west (always faces the map center).
 var exit_side := 1
+## Factories: what they build and at which tier (1-3, raised with tech points, reset on capture).
+var tank_type := "battle"
+var tier := 1
+## Factories: where new tanks drive to (world point), or null for the default spot outside the door.
+var rally: Variant = null
 
 
 func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
@@ -29,7 +34,7 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
 		"hq":
 			timer = Defs.HQ_UFO_INTERVAL * 0.5
 		"factory":
-			timer = Defs.FACTORY_TANK_INTERVAL * 0.7
+			timer = production_interval() * 0.7
 
 
 func display_name() -> String:
@@ -56,6 +61,20 @@ func closest_point(p: Vector3, inset := 0.0) -> Vector3:
 	return Vector3(clampf(p.x, r.position.x, r.end.x), 0.0, clampf(p.z, r.position.y, r.end.y))
 
 
+func production_interval() -> float:
+	return float(Defs.TANKS[tank_type].interval)
+
+
+## Tech points to reach the next tier, or -1 at the top tier.
+func upgrade_cost() -> int:
+	return int(Defs.UPGRADE_COST[tier - 1]) if tier < Defs.MAX_TIER else -1
+
+
+## Where this factory's new tanks go: the rally point if one is set, else just outside the door.
+func rally_point() -> Vector3:
+	return rally if rally != null else Defs.cell_to_world(rally_cell())
+
+
 func occupies(c: Vector2i) -> bool:
 	return Rect2i(cell, size).has_point(c)
 
@@ -78,7 +97,7 @@ func production_progress() -> float:
 		"hq":
 			return timer / Defs.HQ_UFO_INTERVAL
 		"factory":
-			return timer / Defs.FACTORY_TANK_INTERVAL
+			return timer / production_interval()
 		"radar":
 			return timer / Defs.RADAR_INTERVAL
 	return -1.0
@@ -97,11 +116,13 @@ func _process(delta: float) -> void:
 		"factory":
 			# No army cap: every factory keeps producing on its own timer.
 			timer += delta
-			if timer >= Defs.FACTORY_TANK_INTERVAL:
+			if timer >= production_interval():
 				timer = 0.0
 				game.spawn_tank(self)
 		"mine":
 			game.add_gold(team, Defs.MINE_INCOME * delta)
+		"tech":
+			game.tech[team] = float(game.tech[team]) + Defs.TECH_RATE * delta
 		"radar":
 			if int(game.strike_charges[team]) < Defs.RADAR_MAX_CHARGES:
 				timer += delta
@@ -115,6 +136,10 @@ func _on_depleted(attacker_team: int) -> void:
 	team = attacker_team
 	hp = max_hp * Defs.CAPTURE_HP_FRACTION
 	timer = 0.0
+	# A captured factory starts over: tier 1, default type, no rally point.
+	tier = 1
+	tank_type = "battle"
+	rally = null
 	Fx.explosion(game.world, aim_point(), 2.6, Team.color(team))
 	Fx.ring(game.world, global_position + Vector3.UP * 0.2, Team.color(team), maxf(size.x, size.y) * Defs.TILE)
 	game.on_building_captured(self, old_team)

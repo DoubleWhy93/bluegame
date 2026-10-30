@@ -7,6 +7,7 @@ extends Node
 ##   --shot=PATH          save a screenshot to PATH and quit
 ##   --shot-at=SECONDS    game time to take the screenshot at (default 3)
 ##   --quit-at=SECONDS    quit autoplay after this much game time (default 900)
+##   --select-factory     start with the player's first factory selected (for screenshots of its panel)
 ##   --zoom=N, --look=X,Z camera zoom (1 = sprites drawn as rendered) and world point to look at
 
 const LEVEL_PATH := "res://levels/level_01.json"
@@ -19,10 +20,13 @@ var map_size := Vector2i.ZERO
 var astar := AStarGrid2D.new()
 var gold := {Team.PLAYER: 0.0, Team.ENEMY: 0.0}
 var strike_charges := {Team.PLAYER: 0, Team.ENEMY: 0}
+var tech := {Team.PLAYER: 0.0, Team.ENEMY: 0.0}
 var buildings: Array[Building] = []
 var turrets: Array[Turret] = []
 var units: Array[Unit] = []
 var selection: Array[Unit] = []
+## A player building picked with a click (factories: choose type, upgrade, set rally point).
+var selected_building: Building
 ## Destination cell -> the tank heading there, so tanks sent to the same spot fan out instead of stacking.
 var _claims := {}
 var ais := {}
@@ -47,6 +51,7 @@ var _shot_at := 3.0
 var _quit_at := 900.0
 var _zoom := -1.0
 var _look: Variant = null
+var _select_factory := false
 
 
 func _ready() -> void:
@@ -77,6 +82,13 @@ func _ready() -> void:
 		ais[Team.PLAYER] = _make_ai(Team.PLAYER)
 		Engine.time_scale = 3.0
 
+	if _select_factory:
+		for b in buildings:
+			if b.kind == "factory" and b.team == Team.PLAYER:
+				selected_building = b
+				set_rally(b, b.global_position + Vector3(8, 0, 4))
+				break
+
 	hud = Hud.new()
 	hud.name = "Hud"
 	hud.game = self
@@ -95,6 +107,8 @@ func _parse_args() -> void:
 			_quit_at = arg.trim_prefix("--quit-at=").to_float()
 		elif arg.begins_with("--zoom="):
 			_zoom = arg.trim_prefix("--zoom=").to_float()
+		elif arg == "--select-factory":
+			_select_factory = true
 		elif arg.begins_with("--look="):
 			var xz := arg.trim_prefix("--look=").split(",")
 			_look = Vector3(xz[0].to_float(), 0.0, xz[1].to_float())
@@ -328,17 +342,46 @@ func separation(u: Unit) -> Vector3:
 
 func spawn_tank(f: Building) -> void:
 	var t := Tank.new()
-	t.setup(self, f.team)
+	t.setup(self, f.team, f.tank_type, f.tier)
 	world.add_child(t)
 	t.global_position = Defs.cell_to_world(nearest_free_cell(f.exit_cell()))
 	t.face(Vector3(f.exit_side, 0, 0))
 	units.append(t)
 	Fx.ring(world, t.global_position + Vector3.UP * 0.1, Team.color(t.team), 1.5)
 	var ai := ai_for(f.team)
-	if ai != null:
+	if ai != null and f.rally == null:
 		ai.on_tank_spawned(t)
 	else:
-		t.move_to(Defs.cell_to_world(f.rally_cell()))
+		t.move_to(f.rally_point())
+	if ai != null:
+		ai.on_factory_produced(f)
+
+
+## Raise a factory one tier with tech points. Returns false if it can't be afforded or is maxed.
+func upgrade_factory(t: int, f: Building) -> bool:
+	var cost := f.upgrade_cost()
+	if f.kind != "factory" or f.team != t or cost < 0 or float(tech[t]) < cost:
+		return false
+	tech[t] = float(tech[t]) - cost
+	f.tier += 1
+	Fx.ring(world, f.global_position, Team.color(t), 4.0)
+	return true
+
+
+## Switch what a factory builds; the current production restarts.
+func set_factory_type(t: int, f: Building, kind: String) -> void:
+	if f.kind != "factory" or f.team != t or f.tank_type == kind or not Defs.TANKS.has(kind):
+		return
+	f.tank_type = kind
+	f.timer = 0.0
+
+
+func tech_rate(t: int) -> float:
+	var n := 0
+	for b in buildings:
+		if b.team == t and b.kind == "tech":
+			n += 1
+	return n * Defs.TECH_RATE
 
 
 func spawn_ufo(hq: Building) -> void:
@@ -365,6 +408,8 @@ func on_building_captured(b: Building, old_team: int) -> void:
 		hud.toast("%s captured" % b.display_name(), Team.color(Team.PLAYER))
 	elif old_team == Team.PLAYER:
 		hud.toast("%s lost!" % b.display_name(), Team.color(Team.ENEMY))
+	if b == selected_building and b.team != Team.PLAYER:
+		selected_building = null
 	if b.kind == "hq":
 		# The HQ's UFO is tied to it and goes down with it.
 		for u in units.duplicate():
@@ -477,7 +522,7 @@ func pick_target_for_unit(u: Unit) -> Entity:
 			if penalty == INF:
 				continue
 			var d := e.flat_distance_to(pos)
-			if d > u.attack_range:
+			if not u._in_range(e):
 				continue
 			if d + penalty < best_score:
 				best_score = d + penalty
@@ -695,9 +740,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				begin_strike()
 			KEY_Q:
 				_select_all_tanks()
+			KEY_E:
+				select_ufo()
 			KEY_ESCAPE:
 				cancel_modes()
 				_clear_selection()
+				selected_building = null
+			KEY_U:
+				if selected_building != null and not upgrade_factory(Team.PLAYER, selected_building) and selected_building.kind == "factory":
+					hud.toast("Not enough tech points." if selected_building.upgrade_cost() > 0 else "Already at the top tier.", Color(1, 0.6, 0.4))
 	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -765,6 +816,13 @@ func _try_strike_at(mpos: Vector2) -> void:
 		cancel_modes()
 
 
+## Point where a factory's new tanks gather (snapped to the nearest open cell).
+func set_rally(f: Building, p: Vector3) -> void:
+	var c := nearest_free_cell(Defs.world_to_cell(p))
+	f.rally = Defs.cell_to_world(c)
+	Fx.ring(world, f.rally, Team.color(f.team), 1.4)
+
+
 func _select(u: Unit) -> void:
 	if not selection.has(u):
 		selection.append(u)
@@ -778,8 +836,24 @@ func _clear_selection() -> void:
 	selection.clear()
 
 
+## Select the player's UFO(s) and centre the camera on them.
+func select_ufo() -> void:
+	var ufos: Array[Unit] = []
+	for u in units:
+		if u.team == Team.PLAYER and u.is_air:
+			ufos.append(u)
+	if ufos.is_empty():
+		return
+	_clear_selection()
+	selected_building = null
+	for u in ufos:
+		_select(u)
+	view.look_at_world(Vector3(ufos[0].global_position.x, 0.0, ufos[0].global_position.z))
+
+
 func _select_all_tanks() -> void:
 	_clear_selection()
+	selected_building = null
 	for u in units:
 		if u.team == Team.PLAYER and not u.is_air:
 			_select(u)
@@ -801,14 +875,26 @@ func _finish_selection(mpos: Vector2, additive: bool) -> void:
 				best = u
 		if best != null:
 			_select(best)
+			selected_building = null
+		elif not additive:
+			# No unit there: pick the player's building under the cursor, if any.
+			selected_building = null
+			var gp := ground_point(mpos)
+			for b in buildings:
+				if b.team == Team.PLAYER and b.flat_distance_to(gp) <= 0.1:
+					selected_building = b
 		return
 	for u in units:
 		if u.team == Team.PLAYER and rect.has_point(view.to_viewport(u.aim_point())):
 			_select(u)
+	if not selection.is_empty():
+		selected_building = null
 
 
 func _issue_order(mpos: Vector2) -> void:
 	if selection.is_empty():
+		if selected_building != null and selected_building.kind == "factory" and selected_building.team == Team.PLAYER:
+			set_rally(selected_building, ground_point(mpos))
 		return
 	var target := entity_at_screen(mpos, Team.PLAYER)
 	if target != null:

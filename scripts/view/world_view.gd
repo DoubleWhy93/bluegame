@@ -106,6 +106,40 @@ func look_at_world(p: Vector3) -> void:
 	camera.position = to_screen(p)
 
 
+var _selection_marker: Node2D
+
+
+func _process(_delta: float) -> void:
+	if _selection_marker == null:
+		_selection_marker = Node2D.new()
+		_selection_marker.draw.connect(_draw_selection)
+		markers.add_child(_selection_marker)
+	_selection_marker.queue_redraw()
+
+
+## Outline of the selected building and, for a factory, a line to its rally flag.
+func _draw_selection() -> void:
+	var b := game.selected_building
+	if not is_instance_valid(b):
+		return
+	var col := Color(0.45, 1.0, 0.6, 0.9)
+	var r := b.footprint_rect().grow(0.15)
+	var pts := PackedVector2Array()
+	for corner: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]:
+		pts.append(Iso.to_screen(corner))
+	_selection_marker.draw_polyline(pts, col, 2.0, true)
+	if b.kind != "factory":
+		return
+	var from := to_screen(Defs.cell_to_world(b.exit_cell()))
+	var to := to_screen(b.rally_point())
+	_selection_marker.draw_dashed_line(from, to, Color(col, 0.7), 2.0, 10.0)
+	Fx.draw_ground_ring(_selection_marker, to, 0.6, col)
+	# Flag: pole and pennant in the team colour.
+	var top := to + Vector2(0, -48)
+	_selection_marker.draw_line(to, top, Color(0.85, 0.85, 0.8), 2.0)
+	_selection_marker.draw_colored_polygon(PackedVector2Array([top, top + Vector2(22, 7), top + Vector2(0, 14)]), Team.color(b.team))
+
+
 var _build_cells: Array = []
 var _ghost := Vector2i(-1, -1)
 var _ghost_ok := false

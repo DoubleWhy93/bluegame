@@ -14,6 +14,8 @@ var _to := Vector3.ZERO
 var _t := 0.0
 var _duration := 0.1
 var _arc := 0.0
+## Artillery: lands on a ground point and damages everything within `splash` metres.
+var splash := 0.0
 var _streak: Line2D
 
 
@@ -40,6 +42,25 @@ static func fire(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_d
 	return s
 
 
+## An artillery round: a high arc onto a ground point, with splash damage where it lands.
+static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_damage: float, p_splash: float) -> Shell:
+	var s := Shell.new()
+	s.game = p_game
+	s.team = p_team
+	s.damage = p_damage
+	s.splash = p_splash
+	s.hit = false
+	s._from = from
+	s._to = point
+	var dist := from.distance_to(point)
+	s._duration = maxf(dist / (Defs.SHELL_SPEED * 0.55), 0.3)
+	s._arc = dist * 0.35
+	p_game.world.add_child(s)
+	s.global_position = from
+	s._streak = Fx.streak(Color(2.4, 1.4, 0.6))
+	return s
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	if hit and is_instance_valid(target) and target.is_alive():
@@ -54,7 +75,10 @@ func _process(delta: float) -> void:
 
 
 func _impact() -> void:
-	if hit and is_instance_valid(target) and target.is_alive():
+	if splash > 0.0:
+		game.damage_area(team, _to, splash, damage)
+		Fx.explosion(game.world, Vector3(_to.x, 0.3, _to.z), 1.1 + splash * 0.25)
+	elif hit and is_instance_valid(target) and target.is_alive():
 		target.receive_shell(damage, pen, team, _from)
 	else:
 		Fx.explosion(game.world, Vector3(_to.x, 0.2, _to.z), 0.55)

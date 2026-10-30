@@ -3,50 +3,105 @@ extends RefCounted
 ## Tuning values for the whole game. Edit here to rebalance.
 
 const TILE := 2.0
+## Overall game pace: movement, rates of fire, production and income are all scaled by this.
+const PACE := 0.6
 
 const BUILDINGS := {
 	"hq": {"name": "Headquarters", "size": Vector2i(3, 3), "hp": 3200.0, "height": 3.6},
 	"factory": {"name": "Tank Factory", "size": Vector2i(3, 3), "hp": 1800.0, "height": 2.8},
 	"mine": {"name": "Gold Mine", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
 	"radar": {"name": "Radar", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
+	"tech": {"name": "Tech Center", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
 }
 
-const HQ_UFO_INTERVAL := 22.0
+const HQ_UFO_INTERVAL := 22.0 / PACE
 ## Each HQ owns one UFO. A new one is only built after it dies.
 const HQ_UFO_CAP := 1
-const FACTORY_TANK_INTERVAL := 11.0
-const MINE_INCOME := 6.0
-const RADAR_INTERVAL := 35.0
+const MINE_INCOME := 6.0 * PACE
+const RADAR_INTERVAL := 35.0 / PACE
 const RADAR_MAX_CHARGES := 3
+## Tech points per second from each Tech Center. Tech points upgrade factories.
+const TECH_RATE := 1.0 * PACE
+## Tech points to raise a factory from tier N to N + 1 (index N - 1). Capturing a factory resets it to tier 1.
+const UPGRADE_COST := [60, 150]
+const MAX_TIER := 3
 ## Fraction of max HP a building keeps right after it changes hands.
 const CAPTURE_HP_FRACTION := 0.4
 
 ## Stronger turrets cost more. Gun/cannon only hit ground units, AA only hits air.
 const TURRETS := {
-	"gun": {"name": "Gun Turret", "cost": 150, "hp": 380.0, "range": 10.0, "damage": 24.0, "cooldown": 1.4, "pen": 70.0, "air": false, "ground": true},
-	"aa": {"name": "AA Turret", "cost": 200, "hp": 320.0, "range": 13.0, "damage": 26.0, "cooldown": 0.55, "pen": 0.0, "air": true, "ground": false},
-	"cannon": {"name": "Cannon", "cost": 400, "hp": 650.0, "range": 14.0, "damage": 75.0, "cooldown": 3.2, "pen": 170.0, "air": false, "ground": true},
+	"gun": {"name": "Gun Turret", "cost": 150, "hp": 380.0, "range": 10.0, "damage": 24.0, "cooldown": 1.4 / PACE, "pen": 70.0, "air": false, "ground": true},
+	"aa": {"name": "AA Turret", "cost": 200, "hp": 320.0, "range": 13.0, "damage": 26.0, "cooldown": 0.55 / PACE, "pen": 0.0, "air": true, "ground": false},
+	"cannon": {"name": "Cannon", "cost": 400, "hp": 650.0, "range": 14.0, "damage": 75.0, "cooldown": 3.2 / PACE, "pen": 170.0, "air": false, "ground": true},
 }
 const TURRET_ORDER := ["gun", "aa", "cannon"]
 
-## Tank combat. Penetration is rolled against the armour of the side that was hit (pen / armour = chance).
-const TANK := {
-	"hp": 240.0, "speed": 3.6, "range": 11.0, "damage": 42.0, "cooldown": 3.0, "pen": 100.0,
-	"armor_front": 120.0, "armor_side": 65.0, "armor_rear": 40.0, "turret_speed": 70.0,
+## Tank types a factory can build. Weapons:
+##   shell     - aimed cannon; hits roll penetration against front / side / rear armour
+##   flame     - short-range flamethrower; burns everything in a cone, ignores armour
+##   artillery - long-range lobbed shell with splash; has a minimum range and must stop to fire
+##   flak      - rapid-fire anti-air; also hits ground targets for a fraction of its damage
+## `interval` is the factory's production time for that type. Stats are for tier 1; see TIER.
+const TANKS := {
+	"battle": {
+		"name": "Battle Tank", "weapon": "shell", "interval": 11.0 / PACE,
+		"hp": 240.0, "speed": 3.6 * PACE, "range": 11.0, "damage": 42.0, "cooldown": 3.0 / PACE, "pen": 100.0,
+		"armor_front": 120.0, "armor_side": 65.0, "armor_rear": 40.0, "turret_speed": 70.0 * PACE,
+	},
+	"flame": {
+		"name": "Flame Tank", "weapon": "flame", "interval": 13.0 / PACE,
+		"hp": 300.0, "speed": 3.3 * PACE, "range": 4.5, "damage": 13.0, "cooldown": 0.3 / PACE, "pen": 0.0,
+		"armor_front": 130.0, "armor_side": 80.0, "armor_rear": 45.0, "turret_speed": 90.0 * PACE,
+		"cone": 32.0,
+	},
+	"siege": {
+		"name": "Siege Tank", "weapon": "artillery", "interval": 16.0 / PACE,
+		"hp": 190.0, "speed": 2.6 * PACE, "range": 19.0, "min_range": 5.0, "damage": 85.0, "cooldown": 5.0 / PACE, "pen": 0.0,
+		"armor_front": 90.0, "armor_side": 50.0, "armor_rear": 35.0, "turret_speed": 35.0 * PACE,
+		"splash": 2.2, "deploy": 1.2 / PACE,
+	},
+	"flak": {
+		"name": "Flak Tank", "weapon": "flak", "interval": 12.0 / PACE,
+		"hp": 200.0, "speed": 3.8 * PACE, "range": 12.0, "damage": 20.0, "cooldown": 0.5 / PACE, "pen": 0.0,
+		"armor_front": 90.0, "armor_side": 55.0, "armor_rear": 35.0, "turret_speed": 110.0 * PACE,
+		"ground_factor": 0.3,
+	},
+}
+const TANK_ORDER := ["battle", "flame", "siege", "flak"]
+## Per-tier multipliers (index = tier - 1).
+const TIER := {
+	"hp": [1.0, 1.4, 1.85],
+	"damage": [1.0, 1.3, 1.7],
+	"armor": [1.0, 1.2, 1.45],
+	"speed": [1.08, 1.0, 0.9],
+	"cooldown": [1.0, 0.92, 0.85],
 }
 ## Chance to hit: from `near` at point blank to `far` at max range, reduced when either side is moving.
 const ACCURACY := {"near": 0.92, "far": 0.6, "moving_shooter": 0.65, "moving_target": 0.85}
-const SHELL_SPEED := 45.0
+const SHELL_SPEED := 45.0 * 0.75
 ## Fraction of damage a shell still does when it bounces off.
 const DEFLECT_DAMAGE := 0.1
 ## Below this HP fraction a tank's engine is damaged: it slows down and smokes.
 const ENGINE_DAMAGE_HP := 0.3
-const UFO := {"hp": 260.0, "speed": 5.5, "range": 3.5, "damage": 32.0, "cooldown": 1.1, "altitude": 5.0}
+const UFO := {"hp": 260.0, "speed": 5.5 * PACE, "range": 3.5, "damage": 32.0, "cooldown": 1.1 / PACE, "altitude": 5.0}
 
 const STRIKE := {"radius": 3.5, "damage": 140.0, "delay": 1.4}
 
 ## How much a UFO wants to hit each building type (higher = more attractive).
-const UFO_VALUE := {"hq": 12.0, "mine": 24.0, "factory": 20.0, "radar": 16.0}
+const UFO_VALUE := {"hq": 12.0, "mine": 24.0, "factory": 20.0, "radar": 16.0, "tech": 18.0}
+
+
+## Stats for a tank type at a tier (1-3), with the tier multipliers applied.
+static func tank_stats(kind: String, tier: int) -> Dictionary:
+	var d: Dictionary = TANKS[kind].duplicate()
+	var i := clampi(tier, 1, MAX_TIER) - 1
+	d.hp = float(d.hp) * float(TIER.hp[i])
+	d.damage = float(d.damage) * float(TIER.damage[i])
+	d.speed = float(d.speed) * float(TIER.speed[i])
+	d.cooldown = float(d.cooldown) * float(TIER.cooldown[i])
+	for k: String in ["armor_front", "armor_side", "armor_rear"]:
+		d[k] = float(d[k]) * float(TIER.armor[i])
+	return d
 
 
 static func cell_to_world(cell: Vector2i) -> Vector3:
