@@ -221,7 +221,10 @@ func _process(delta: float) -> void:
 		ab.disabled = n <= 0
 		ab.modulate = Color(0.6, 1.0, 1.0) if game.air_mode == kind else Color.WHITE
 
-	var my_ufos := game.count_units(Team.PLAYER, true)
+	var my_ufos := 0
+	for u in game.units:
+		if u is Ufo and u.team == Team.PLAYER:
+			my_ufos += 1
 	_ufo_label.text = "UFO\n%s   [E]" % ("ready" if my_ufos > 0 else "rebuilding")
 	_ufo_button.disabled = my_ufos == 0
 	_update_factory_panel()

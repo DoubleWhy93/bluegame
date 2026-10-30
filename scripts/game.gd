@@ -1026,7 +1026,7 @@ func _clear_selection() -> void:
 func select_ufo() -> void:
 	var ufos: Array[Unit] = []
 	for u in units:
-		if u.team == Team.PLAYER and u.is_air:
+		if u.team == Team.PLAYER and u is Ufo:
 			ufos.append(u)
 	if ufos.is_empty():
 		return
