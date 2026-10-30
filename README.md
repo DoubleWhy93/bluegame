@@ -109,5 +109,12 @@ Rules smoke test (turret placement, UFO cap, UFO attack orders):
 Godot_v4.7.2-stable_win64_console.exe --headless --path . -s res://tests/smoke_test.gd
 ```
 
+Weapon effects against their sprites (needs a window): lines up every tank type and tier, or the turrets,
+marks each muzzle, fires everything and saves screenshots; `--duel=<type>[:tier]` films one live fight instead.
+
+```
+Godot.exe --path . -s res://tools/weapon_review.gd -- --out=DIR [--side=player|enemy|turrets] [--duel=siege:2]
+```
+
 Other options after `--`: `--quit-at=SECONDS`, `--shot=PATH --shot-at=SECONDS` (save a screenshot; needs a window, so drop `--headless`),
 `--zoom=N --look=X,Z` (camera framing for screenshots; zoom 1 draws sprites as rendered).

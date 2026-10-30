@@ -7,6 +7,9 @@ extends Unit
 ## miss, and hits roll penetration against front, side or rear armour depending on where the shot came
 ## from. Badly damaged tanks lose engine power; destroyed ones leave a burning wreck.
 
+## How far the gun kicks back when it fires (metres), per weapon.
+const RECOIL := {"shell": 0.14, "artillery": 0.32, "flak": 0.05, "flame": 0.0}
+
 var kind := "battle"
 var tier := 1
 var weapon := "shell"
@@ -212,7 +215,7 @@ func _fire(target: Entity) -> void:
 			_fire_flak(target)
 		_:
 			_fire_shell(target)
-	(view as TankView).on_fired()
+	(view as TankView).on_fired(RECOIL.get(weapon, 0.1))
 
 
 ## Burns every hostile ground entity in a cone in front of the nozzle. Ignores armour.
@@ -243,8 +246,7 @@ func _fire_artillery(target: Entity) -> void:
 		point = (target as Building).closest_point(global_position, 0.8)
 	point += Vector3(cos(a), 0.0, sin(a)) * spread
 	Shell.lob(game, team, muzzle, point, damage, splash)
-	Fx.muzzle_flash(game.world, muzzle, 1.6)
-	Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
+	Fx.muzzle_blast(game.world, muzzle, Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)), 1.3)
 
 
 func _fire_flak(target: Entity) -> void:
@@ -274,6 +276,7 @@ func _fire_shell(target: Entity) -> void:
 func muzzle_position() -> Vector3:
 	var d := TankView.data(team, kind, tier)
 	var piv: Array = d.get("pivot", [0, 0, 0.7])
-	var m: Array = d.get("muzzle", [1.6, 0.8])
+	# "muzzle_override" corrects sheets whose model muzzle doesn't match what's drawn.
+	var m: Array = d.get("muzzle_override", d.get("muzzle", [1.6, 0.8]))
 	var pivot := global_position + Vector3(-sin(hull_yaw), 0.0, -cos(hull_yaw)) * float(piv[1])
 	return pivot + Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)) * float(m[0]) + Vector3.UP * float(m[1])

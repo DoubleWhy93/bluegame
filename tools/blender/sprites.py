@@ -144,8 +144,11 @@ if __name__ == "__main__":
             "pivot": [round(pivot.x, 3), round(pivot.y, 3), round(pivot.z, 3)], "muzzle": muzzle_m, "exhaust": []}
     meta_path = os.path.join(OUT, f"{NAME}.json")
     if os.path.exists(meta_path):
-        # Keep hand-authored extras (e.g. exhaust stack positions).
-        meta["exhaust"] = json.load(open(meta_path)).get("exhaust", [])
+        # Keep hand-authored extras (exhaust stack positions, muzzle_override, ...).
+        old = json.load(open(meta_path))
+        meta["exhaust"] = old.get("exhaust", [])
+        for k, v in old.items():
+            meta.setdefault(k, v)
     with open(meta_path, "w") as f:
         json.dump(meta, f)
     print("DONE", NAME, "pivot", tuple(round(v, 3) for v in pivot))

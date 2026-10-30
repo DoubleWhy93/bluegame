@@ -17,6 +17,7 @@ var _arc := 0.0
 ## Artillery: lands on a ground point and damages everything within `splash` metres.
 var splash := 0.0
 var _streak: Line2D
+var _round: Node2D
 
 
 static func fire(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_damage: float, p_pen: float, p_hit: bool) -> Shell:
@@ -57,7 +58,8 @@ static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_dama
 	s._arc = dist * 0.35
 	p_game.world.add_child(s)
 	s.global_position = from
-	s._streak = Fx.streak(Color(2.4, 1.4, 0.6))
+	s._round = Fx.artillery_round()
+	Fx.place_round(s._round, from)
 	return s
 
 
@@ -69,7 +71,10 @@ func _process(delta: float) -> void:
 	var pos := _from.lerp(_to, f) + Vector3.UP * sin(f * PI) * _arc
 	var tail := global_position.lerp(pos, -2.0) if _t > delta else _from
 	global_position = pos
-	_streak.points = PackedVector2Array([WorldView.to_screen(tail), WorldView.to_screen(pos)])
+	if _round != null:
+		Fx.place_round(_round, pos)
+	else:
+		_streak.points = PackedVector2Array([WorldView.to_screen(tail), WorldView.to_screen(pos)])
 	if f >= 1.0:
 		_impact()
 
@@ -82,5 +87,8 @@ func _impact() -> void:
 		target.receive_shell(damage, pen, team, _from)
 	else:
 		Fx.explosion(game.world, Vector3(_to.x, 0.2, _to.z), 0.55)
-	_streak.queue_free()
+	if _round != null:
+		Fx.end_round(_round)
+	else:
+		_streak.queue_free()
 	queue_free()

@@ -32,22 +32,115 @@ static func tracer(_parent: Node, from: Vector3, to: Vector3, color := Color(2.0
 
 
 ## A gout of flame from `from` along `dir` (world, flat), reaching `reach` metres.
+## One burst of a flamethrower: a stream of fire from `from` along `dir` (world, flat) that spreads, rolls
+## upward and turns to smoke at `reach` metres. Bursts overlap into a continuous stream while firing.
 static func flame_jet(_parent: Node, from: Vector3, dir: Vector3, reach: float) -> void:
 	var a := WorldView.to_screen(from)
-	var b := WorldView.to_screen(from + dir * reach)
+	# Aim at the ground at the end of the reach, so the stream arcs down onto its target.
+	var b := WorldView.to_screen(Vector3(from.x, 0.3, from.z) + dir * reach)
 	var screen_dir := (b - a).normalized()
-	var life := 0.45
-	var p := _burst(a, 28, life, Color(3.0, 2.0, 0.8, 0.95), Color(0.5, 0.12, 0.03, 0.0), a.distance_to(b) / life * 1.3, 12.0)
-	p.explosiveness = 0.2
-	p.direction = screen_dir
-	p.gravity = Vector2(0, -60)
-	p.scale_amount_min = 0.3
-	p.scale_amount_max = 0.7
-	p.scale_amount_curve = _grow_curve(0.4, 1.6)
+	var life := 0.5
+	var speed := a.distance_to(b) / life
+	var fire := _stream(a, 70, life, speed, screen_dir, 5.0, [
+		Color(3.2, 2.6, 1.6, 1.0), Color(3.0, 1.5, 0.35, 0.95), Color(1.6, 0.4, 0.05, 0.7), Color(0.2, 0.06, 0.02, 0.0)])
+	fire.scale_amount_min = 0.12
+	fire.scale_amount_max = 0.22
+	fire.scale_amount_curve = _grow_curve(0.4, 2.2)
+	fire.gravity = Vector2(0, -90)
 	var mat := CanvasItemMaterial.new()
 	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	p.material = mat
-	_flash(a.lerp(b, 0.5), Color(1.0, 0.55, 0.2), 1.6, reach * 0.8, 0.35)
+	fire.material = mat
+	# Greasy smoke rolling off the far end of the stream.
+	var smoke := _stream(a.lerp(b, 0.75), 10, 1.4, 25.0, Vector2(0.2, -1.0), 30.0, [
+		Color(0.08, 0.06, 0.05, 0.0), Color(0.1, 0.08, 0.07, 0.55), Color(0.3, 0.28, 0.26, 0.0)])
+	smoke.scale_amount_min = 0.4
+	smoke.scale_amount_max = 0.7
+	smoke.scale_amount_curve = _grow_curve(0.5, 2.0)
+	smoke.gravity = Vector2(6, -20)
+	_flash(a.lerp(b, 0.6), Color(1.0, 0.5, 0.15), 2.2, reach * 0.9, 0.45)
+
+
+## Heavy gun firing: big flash, a lingering cloud of blast smoke and a dust ring kicked up from the ground.
+static func muzzle_blast(_parent: Node, pos: Vector3, dir: Vector3, size := 1.0) -> void:
+	var at := WorldView.to_screen(pos)
+	var forward := (WorldView.to_screen(pos + dir) - at).normalized()
+	_flash(at, Color(1.0, 0.75, 0.4), 3.2, 6.0 * size, 0.25)
+	var flash := _burst(at, 18, 0.22, Color(4, 3, 1.4), Color(1.2, 0.4, 0.1, 0), 260.0 * size, 25.0)
+	flash.direction = forward
+	flash.scale_amount_min = 0.4 * size
+	flash.scale_amount_max = 0.8 * size
+	var smoke := _burst(at, 22, 2.2, Color(0.45, 0.42, 0.38, 0.7), Color(0.55, 0.52, 0.48, 0.0), 120.0 * size, 50.0)
+	smoke.direction = forward
+	smoke.explosiveness = 0.9
+	smoke.damping_min = 120.0
+	smoke.damping_max = 160.0
+	smoke.gravity = Vector2(4, -14)
+	smoke.scale_amount_min = 0.5 * size
+	smoke.scale_amount_max = 0.9 * size
+	smoke.scale_amount_curve = _grow_curve(0.6, 2.4)
+	var ground := WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	var dust := _burst(ground, 24, 1.2, Color(0.42, 0.37, 0.3, 0.6), Color(0.5, 0.45, 0.38, 0.0), 140.0 * size, 180.0)
+	dust.direction = Vector2.RIGHT
+	dust.gravity = Vector2.ZERO
+	dust.damping_min = 120.0
+	dust.damping_max = 160.0
+	dust.scale_amount_min = 0.35 * size
+	dust.scale_amount_max = 0.6 * size
+	dust.scale_amount_curve = _grow_curve(0.6, 1.8)
+
+
+## A lobbed artillery round: glowing shell, smoke trail and a shadow on the ground under it.
+## Call `place_round(round, pos)` every frame and `end_round(round)` on impact.
+static func artillery_round() -> Node2D:
+	var r := Node2D.new()
+	r.z_index = 5
+	r.light_mask = 0
+	r.draw.connect(func() -> void:
+		if r.has_meta("dead"):
+			return
+		r.draw_circle(Vector2.ZERO, 8.0, Color(2.0, 1.4, 0.7, 0.35))
+		r.draw_circle(Vector2.ZERO, 4.0, Color(3.0, 2.6, 1.8)))
+	var trail := CPUParticles2D.new()
+	trail.texture = _view().soft
+	trail.amount = 40
+	trail.lifetime = 0.9
+	trail.local_coords = false
+	trail.gravity = Vector2(0, -8)
+	trail.initial_velocity_max = 6.0
+	trail.spread = 180.0
+	trail.scale_amount_min = 0.22
+	trail.scale_amount_max = 0.32
+	trail.scale_amount_curve = _grow_curve(0.6, 2.2)
+	trail.color_ramp = _ramp([Color(1.6, 1.0, 0.5, 0.8), Color(0.4, 0.38, 0.35, 0.45), Color(0.5, 0.48, 0.45, 0.0)], [0.0, 0.15, 1.0])
+	trail.light_mask = 0
+	r.add_child(trail)
+	r.set_meta("trail", trail)
+	var shadow := Node2D.new()
+	shadow.draw.connect(func() -> void: draw_ellipse(shadow, Vector2.ZERO, 0.35, Color(0, 0, 0, 0.35)))
+	_view().shadows.add_child(shadow)
+	r.set_meta("shadow", shadow)
+	_fx_layer().add_child(r)
+	return r
+
+
+static func place_round(r: Node2D, pos: Vector3) -> void:
+	r.position = WorldView.to_screen(pos)
+	var shadow: Node2D = r.get_meta("shadow")
+	shadow.position = WorldView.to_screen(Vector3(pos.x, 0.0, pos.z))
+	# The shadow tightens as the round comes down.
+	shadow.scale = Vector2.ONE * clampf(1.6 - pos.y * 0.12, 0.6, 1.6)
+
+
+static func end_round(r: Node2D) -> void:
+	(r.get_meta("shadow") as Node2D).queue_free()
+	var trail: CPUParticles2D = r.get_meta("trail")
+	trail.emitting = false
+	# Hide the round but let its smoke trail fade out before removing it.
+	r.set_meta("dead", true)
+	r.queue_redraw()
+	var tw := r.create_tween()
+	tw.tween_interval(trail.lifetime)
+	tw.tween_callback(r.queue_free)
 
 
 ## A streak that follows a projectile; update with set_streak().
@@ -301,6 +394,17 @@ static func _flash(at: Vector2, color: Color, energy: float, radius_m: float, fa
 	var tw := l.create_tween()
 	tw.tween_property(l, "energy", 0.0, fade).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	tw.tween_callback(l.queue_free)
+
+
+## A one-shot emitter that spreads its particles over its lifetime (a stream rather than a burst).
+static func _stream(at: Vector2, amount: int, life: float, speed: float, dir: Vector2, spread: float, colors: Array) -> CPUParticles2D:
+	var p := _burst(at, amount, life, Color.WHITE, Color.WHITE, speed, spread)
+	p.explosiveness = 0.0
+	p.direction = dir
+	p.initial_velocity_min = speed * 0.85
+	p.initial_velocity_max = speed * 1.05
+	p.color_ramp = _ramp(colors)
+	return p
 
 
 static func _burst(at: Vector2, amount: int, life: float, c0: Color, c1: Color, speed: float, spread: float) -> CPUParticles2D:

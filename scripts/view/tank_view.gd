@@ -15,6 +15,7 @@ var _turret: Sprite2D
 var _exhaust: Array[CPUParticles2D] = []
 var _smoke: CPUParticles2D
 var _recoil := 0.0
+var _recoil_m := 0.12
 var _ring_r := 1.05
 
 
@@ -45,8 +46,9 @@ func setup(p_tank: Tank) -> void:
 	visible = false
 
 
-func on_fired() -> void:
+func on_fired(distance := 0.12) -> void:
 	_recoil = 1.0
+	_recoil_m = distance
 
 
 func _process(delta: float) -> void:
@@ -65,7 +67,7 @@ func _update() -> void:
 	_hull.frame = Iso.frame_of(tank.hull_yaw)
 	_turret.frame = Iso.frame_of(tank.turret_yaw)
 	var piv: Array = Sheet.meta(_name).get("pivot", [0, 0, 0])
-	var pivot := Iso.forward(tank.hull_yaw) * float(piv[1]) - Iso.forward(tank.turret_yaw) * _recoil * 0.12
+	var pivot := Iso.forward(tank.hull_yaw) * float(piv[1]) - Iso.forward(tank.turret_yaw) * _recoil * _recoil_m
 	_turret.position = Iso.to_screen(pivot)
 	var stacks: Array = Sheet.meta(_name).get("exhaust", [])
 	for i in _exhaust.size():
