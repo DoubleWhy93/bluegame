@@ -106,6 +106,18 @@ func _run() -> void:
 	bait.queue_free()
 	game.units.erase(bait)
 
+	# One-use aircraft: each kind can be called once per reserve slot, and gunships leave afterwards.
+	for k: String in ["fighter", "bomber", "gunship"]:
+		game.air[Team.PLAYER][k] = 1
+		_check(game.call_air(Team.PLAYER, k, hq.global_position + Vector3(20, 0, 0)), "can call a %s" % k)
+		_check(not game.call_air(Team.PLAYER, k, hq.global_position), "a %s is used up" % k)
+	await create_timer(50.0).timeout
+	var ships := 0
+	for u in game.units:
+		if u is Gunship:
+			ships += 1
+	_check(ships == 0, "gunship flies home after its loiter time")
+
 	# Capture goes to whoever dealt the most damage, not the last hit.
 	var mine: Building
 	for b in game.buildings:
