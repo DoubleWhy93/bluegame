@@ -169,13 +169,9 @@ func _make_ambient() -> void:
 	var half := Vector2(building.size) * Defs.TILE * 0.5
 	match building.kind:
 		"power":
-			# Cooling-tower steam and a humming glow.
-			for p: Vector2 in [Vector2(-0.4, -0.3), Vector2(0.5, 0.2)]:
-				var s := Fx.stack_smoke()
+			# Cooling towers vent white steam (their tops come from the sheet's "smoke" list) and hum.
+			for s in _stacks:
 				s.color_ramp = Fx._ramp([Color(0.85, 0.85, 0.82, 0.0), Color(0.9, 0.9, 0.88, 0.5), Color(1, 1, 1, 0.0)], [0.0, 0.15, 1.0])
-				s.position = Iso.to_screen(p, 3.2)
-				add_child(s)
-				_ambient.append(s)
 			_pulse = Fx.light(Color(0.55, 0.85, 1.0), 0.0, 3.0)
 			_pulse.position = Iso.to_screen(Vector2.ZERO, 1.5)
 			add_child(_pulse)
