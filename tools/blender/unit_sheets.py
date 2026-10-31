@@ -19,7 +19,7 @@ import render_setup
 PPM = 64.0
 PER_ROW = 8
 SAMPLES = 64
-TEAMS = {"player": (0.95, 0.62, 0.1), "enemy": (0.75, 0.12, 0.08)}
+TEAMS = {"player": (0.1, 0.42, 0.95), "enemy": (0.75, 0.12, 0.08)}
 
 # Placeholder material name -> (bake family, linear colour). Paint colours are set per model.
 FAMILIES = {

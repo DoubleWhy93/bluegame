@@ -20,7 +20,7 @@ HDRI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "ass
                     "kloofendal_48d_partly_cloudy_puresky_2k.hdr")
 
 
-def setup(width, height, ortho_scale, samples=64, transparent=True, target=(0.0, 0.0, 0.0)):
+def setup(width, height, ortho_scale, samples=64, transparent=True, target=(0.0, 0.0, 0.0), distance=100.0):
     scene = bpy.context.scene
     bake._setup_cycles(samples)
     scene.cycles.use_denoising = True
@@ -57,12 +57,12 @@ def setup(width, height, ortho_scale, samples=64, transparent=True, target=(0.0,
     cam_data = bpy.data.cameras.new("Cam")
     cam_data.type = "ORTHO"
     cam_data.ortho_scale = ortho_scale
-    cam_data.clip_end = 300.0
+    cam_data.clip_end = max(300.0, distance * 2.5)
     cam = bpy.data.objects.new("Cam", cam_data)
     scene.collection.objects.link(cam)
     el, yaw = math.radians(ELEVATION), math.radians(YAW)
     toward_cam = Vector((math.sin(yaw) * math.cos(el), -math.cos(yaw) * math.cos(el), math.sin(el)))
-    cam.location = Vector(target) + toward_cam * 100.0
+    cam.location = Vector(target) + toward_cam * distance
     cam.rotation_euler = (math.radians(90 - ELEVATION), 0, yaw)
     scene.camera = cam
     return scene

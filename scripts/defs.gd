@@ -25,7 +25,7 @@ const POWER_MAX := 3
 ## LAB_CAP of its elites alive at once.
 const LAB_CAP := 2
 
-## One-use aircraft. Radar builds fighters; each airfield builds bombers or gunships (set in the level).
+## One-use aircraft. Radar builds fighters; each airfield builds one of PLANES, and can be switched.
 ## `interval` is the build time, `max` how many of that kind a side can hold in reserve.
 const AIRCRAFT := {
 	"fighter": {"name": "Fighter Strike", "key": "F", "interval": 35.0 / PACE, "max": 3},
@@ -33,8 +33,15 @@ const AIRCRAFT := {
 		"bombs": 7, "spacing": 1.7, "radius": 2.0, "damage": 75.0},
 	"gunship": {"name": "Gunship", "key": "G", "interval": 50.0 / PACE, "max": 2,
 		"hp": 420.0, "speed": 10.0 * PACE, "loiter": 12.0, "range": 5.5, "damage": 22.0, "cooldown": 0.35 / PACE},
+	# Lands tanks anywhere on the map. Can be shot down on the way in, tanks and all.
+	"dropship": {"name": "Dropship", "key": "T", "interval": 60.0 / PACE, "max": 1,
+		"hp": 520.0, "speed": 9.0 * PACE, "tanks": 3, "tank": "battle", "tier": 2},
+	# Small one-way drones that dive on the target one after another. AA cannot stop them.
+	"drone": {"name": "Drone Swarm", "key": "R", "interval": 30.0 / PACE, "max": 3,
+		"count": 6, "radius": 1.8, "damage": 55.0, "scatter": 3.0},
 }
-const AIRCRAFT_ORDER := ["fighter", "bomber", "gunship"]
+const AIRCRAFT_ORDER := ["fighter", "bomber", "gunship", "dropship", "drone"]
+const PLANES := ["bomber", "gunship", "dropship", "drone"]
 
 const HQ_UFO_INTERVAL := 22.0 / PACE
 const LAB_INTERVAL := 70.0 / PACE
@@ -54,13 +61,17 @@ const REPAIR_DELAY := 8.0
 ## Fraction of max HP a building keeps right after it changes hands.
 const CAPTURE_HP_FRACTION := 0.4
 
-## Stronger turrets cost more. Gun/cannon only hit ground units, AA only hits air.
+## Stronger turrets cost more. Gun, cannon, mortar and flame only hit ground units, AA only hits air, the
+## missile rack hits both. The mortar can't reach anything inside `min_range`.
 const TURRETS := {
 	"gun": {"name": "Gun Turret", "cost": 150, "hp": 380.0, "range": 10.0, "damage": 24.0, "cooldown": 1.4 / PACE, "pen": 70.0, "air": false, "ground": true},
 	"aa": {"name": "AA Turret", "cost": 200, "hp": 320.0, "range": 13.0, "damage": 26.0, "cooldown": 0.55 / PACE, "pen": 0.0, "air": true, "ground": false},
 	"cannon": {"name": "Cannon", "cost": 400, "hp": 650.0, "range": 14.0, "damage": 75.0, "cooldown": 3.2 / PACE, "pen": 170.0, "air": false, "ground": true},
+	"mortar": {"name": "Mortar Pit", "cost": 300, "hp": 340.0, "range": 18.0, "min_range": 5.0, "damage": 60.0, "cooldown": 4.0 / PACE, "pen": 0.0, "air": false, "ground": true, "splash": 2.4},
+	"flame": {"name": "Flame Bunker", "cost": 250, "hp": 700.0, "range": 5.5, "damage": 8.0, "cooldown": 0.3 / PACE, "pen": 0.0, "air": false, "ground": true, "cone": 38.0},
+	"missile": {"name": "Missile Rack", "cost": 500, "hp": 420.0, "range": 15.0, "damage": 60.0, "cooldown": 2.4 / PACE, "pen": 150.0, "air": true, "ground": true},
 }
-const TURRET_ORDER := ["gun", "aa", "cannon"]
+const TURRET_ORDER := ["gun", "aa", "cannon", "mortar", "flame", "missile"]
 
 ## Tank types a factory can build. Weapons:
 ##   shell     - aimed cannon; hits roll penetration against front / side / rear armour
@@ -71,12 +82,12 @@ const TURRET_ORDER := ["gun", "aa", "cannon"]
 const TANKS := {
 	"battle": {
 		"name": "Battle Tank", "weapon": "shell", "interval": 11.0 / PACE,
-		"hp": 250.0, "speed": 3.6 * PACE, "range": 11.0, "damage": 42.0, "cooldown": 2.6 / PACE, "pen": 100.0,
+		"hp": 280.0, "speed": 3.6 * PACE, "range": 11.0, "damage": 42.0, "cooldown": 2.2 / PACE, "pen": 115.0,
 		"armor_front": 120.0, "armor_side": 65.0, "armor_rear": 40.0, "turret_speed": 70.0 * PACE,
 	},
 	"flame": {
 		"name": "Flame Tank", "weapon": "flame", "interval": 13.0 / PACE,
-		"hp": 230.0, "speed": 3.2 * PACE, "range": 4.5, "damage": 7.5, "cooldown": 0.3 / PACE, "pen": 0.0,
+		"hp": 250.0, "speed": 3.4 * PACE, "range": 4.5, "damage": 9.5, "cooldown": 0.3 / PACE, "pen": 0.0,
 		"armor_front": 100.0, "armor_side": 60.0, "armor_rear": 40.0, "turret_speed": 90.0 * PACE,
 		"cone": 32.0,
 	},
@@ -102,11 +113,19 @@ const ELITE := {
 	"hp": 600.0, "speed": 2.5 * PACE, "range": 13.0, "damage": 80.0, "cooldown": 3.0 / PACE, "pen": 210.0,
 	"armor_front": 215.0, "armor_side": 130.0, "armor_rear": 80.0, "turret_speed": 60.0 * PACE,
 }
+## The Super Lab's other unit: a crawling heavy howitzer. Outranges everything, but slow, and helpless up close.
+const BEHEMOTH := {
+	"name": "Behemoth", "weapon": "artillery", "interval": LAB_INTERVAL,
+	"hp": 520.0, "speed": 2.2 * PACE, "range": 24.0, "min_range": 6.0, "damage": 170.0, "cooldown": 6.0 / PACE, "pen": 0.0,
+	"armor_front": 170.0, "armor_side": 110.0, "armor_rear": 70.0, "turret_speed": 30.0 * PACE,
+	"splash": 3.2, "deploy": 1.5 / PACE, "unit_factor": 0.7,
+}
+const LAB_UNITS := ["elite", "behemoth"]
 ## What each upgrade unlocks, on top of the per-tier stat boosts (TIER). Implemented in tank.gd.
 const ABILITIES := {
 	"battle": {
-		2: {"name": "Sabot rounds", "desc": "Much better armour penetration."},
-		3: {"name": "Twin cannon", "desc": "Fires a second shell right after the first."},
+		2: {"name": "Twin cannon", "desc": "A second barrel: every shot is a two-shell salvo."},
+		3: {"name": "Sabot rounds", "desc": "Much better armour penetration."},
 	},
 	"flame": {
 		2: {"name": "Napalm", "desc": "Leaves burning ground that keeps damaging."},
@@ -165,6 +184,8 @@ static func has_ability(tier: int, at_tier: int) -> bool:
 static func tank_stats(kind: String, tier: int) -> Dictionary:
 	if kind == "elite":
 		return ELITE.duplicate()
+	if kind == "behemoth":
+		return BEHEMOTH.duplicate()
 	var d: Dictionary = TANKS[kind].duplicate()
 	var i := clampi(tier, 1, MAX_TIER) - 1
 	d.hp = float(d.hp) * float(TIER.hp[i])

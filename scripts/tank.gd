@@ -15,6 +15,7 @@ var kind := "battle"
 var source: Building
 var tier := 1
 var weapon := "shell"
+const TWIN_OFFSET := 0.1
 var pen := 100.0
 var min_range := 0.0
 var splash := 0.0
@@ -65,7 +66,7 @@ func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
 	turret_speed = deg_to_rad(float(d.turret_speed))
 	hull_turn = deg_to_rad(110.0 - 15.0 * tier) * Defs.PACE * 1.6
 	# Upgrade abilities that change stats (see Defs.ABILITIES).
-	if kind == "battle" and tier >= 2:
+	if kind == "battle" and tier >= 3:
 		pen *= 1.7
 	if kind == "flame" and tier >= 3:
 		attack_range += 1.5
@@ -83,7 +84,7 @@ var _missile_cooldown := 0.0
 
 
 func display_name() -> String:
-	return "%s T%d" % [String(Defs.TANKS[kind].name), tier]
+	return "%s T%d" % [String(Defs.tank_stats(kind, tier).name), tier]
 
 
 ## Lower = preferred, INF = can't attack. Each type has its favourite targets.
@@ -275,16 +276,7 @@ func _fire_flame() -> void:
 	var muzzle := muzzle_position()
 	var forward := Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw))
 	Fx.flame_jet(game.world, muzzle, forward, attack_range)
-	for list: Array in [game.units, game.turrets, game.buildings]:
-		for e: Entity in list.duplicate():
-			if not is_instance_valid(e) or not e.is_alive() or e.is_air or not Team.hostile(team, e.team):
-				continue
-			if e.flat_distance_to(global_position) > attack_range:
-				continue
-			var to := e.global_position - global_position
-			to.y = 0.0
-			if e is Building or to.length() < 0.5 or rad_to_deg(forward.angle_to(to.normalized())) <= cone:
-				e.take_damage(damage, team)
+	game.burn_cone(team, global_position, forward, attack_range, cone, damage)
 	_flame_shots += 1
 	if tier >= 2 and _flame_shots % 3 == 0:
 		Napalm.spawn(game, team, global_position + forward * attack_range * 0.8, damage * 0.6)
@@ -317,7 +309,7 @@ func _fire_artillery(target: Entity) -> void:
 		return
 	var shell := Shell.lob(game, team, muzzle, point, damage, splash)
 	shell.unit_factor = unit_factor
-	if tier >= 2:
+	if tier >= 2 or kind == "behemoth":
 		shell.cluster = 4
 	Fx.muzzle_blast(game.world, muzzle, forward, 1.3)
 
@@ -359,29 +351,31 @@ func _fire_shell(target: Entity) -> void:
 	if game.in_woods(target.global_position):
 		chance *= Defs.WOODS_COVER
 	chance = minf(chance, 0.97)
-	var muzzle := muzzle_position()
+	var twin := tier >= 2 or kind == "elite"
+	var muzzle := muzzle_position(-TWIN_OFFSET if twin else 0.0)
 	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
 	Fx.muzzle_flash(game.world, muzzle, 1.1)
 	Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
-	if tier >= 3 or kind == "elite":
+	if twin:
 		# Twin cannon: the second barrel fires a moment later.
 		get_tree().create_timer(0.3).timeout.connect(func() -> void:
 			if not is_instance_valid(self) or not is_alive() or not is_instance_valid(target) or not target.is_alive():
 				return
-			var m := muzzle_position()
+			var m := muzzle_position(TWIN_OFFSET)
 			Shell.fire(game, team, m, target, damage, pen, randf() < chance)
 			Fx.muzzle_flash(game.world, m, 1.1)
 			(view as TankView).on_fired(RECOIL.get(weapon, 0.1)))
 
 
-## Muzzle tip in world space, from the sprite sheet's turret pivot and gun length.
-func muzzle_position() -> Vector3:
+## Muzzle tip in world space, from the sprite sheet's turret pivot and gun length; `side` metres to the
+## right of the gun's axis picks one barrel of a twin mount.
+func muzzle_position(side := 0.0) -> Vector3:
 	var d := TankView.data(team, kind, tier)
 	var piv: Array = d.get("pivot", [0, 0, 0.7])
 	# "muzzle_override" corrects sheets whose model muzzle doesn't match what's drawn.
 	var m: Array = d.get("muzzle_override", d.get("muzzle", [1.6, 0.8]))
 	var pivot := global_position + Vector3(-sin(hull_yaw), 0.0, -cos(hull_yaw)) * float(piv[1])
-	return pivot + Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)) * float(m[0]) + Vector3.UP * float(m[1])
+	return pivot + Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)) * float(m[0]) + Vector3(cos(turret_yaw), 0.0, -sin(turret_yaw)) * side + Vector3.UP * float(m[1])
 
 
 func _on_depleted(attacker_team: int) -> void:

@@ -333,7 +333,7 @@ def turret_battle(K, tier, M):
     T.append(K.poly_z("TurretBody", [
         (-0.36, -0.4), (0.36, -0.4), (0.44, 0.02), (0.22, 0.4), (-0.22, 0.4), (-0.44, 0.02),
     ], 0.0, 0.24, M.paint, top_scale=0.84, bevel=0.014))
-    T.append(K.box("Mantlet", (0.32 if tier < 3 else 0.42, 0.12, 0.17), (0, 0.43, 0.12), M.paint, bevel=0.02))
+    T.append(K.box("Mantlet", (0.32 if tier < 2 else 0.42, 0.12, 0.17), (0, 0.43, 0.12), M.paint, bevel=0.02))
     T.append(K.box("TurretPatch", (0.2, 0.16, 0.012), (0.12, -0.1, 0.245), M.rust if tier == 1 else M.patch, bevel=0.002))
     T.append(K.cyl("Cupola", 0.11, 0.1, (-0.16, -0.16, 0.28), M.paint, segments=16))
     T.append(K.cyl("CupolaLid", 0.1, 0.025, (-0.16, -0.2, 0.345), M.metal, segments=16, rot=(-25, 0, 0)))
@@ -371,10 +371,13 @@ def turret_battle(K, tier, M):
              c.cylinder("Sleeve", 0.045, 0.16, (0, 0.08, 0), M.rust, axis="Y", segments=14),
              c.cylinder("MuzzleRing", r * 1.4, 0.06, (0, L - 0.03, 0), M.metal, axis="Y", segments=14)]
     elif tier == 2:
-        B = [c.cylinder("Tube", 0.036, 1.3, (0, 0.65, 0), M.metal, axis="Y", segments=16, radius_top=0.032),
-             c.cylinder("Sleeve", 0.055, 0.22, (0, 0.1, 0), M.metal, axis="Y", segments=16),
-             c.cylinder("Evacuator", 0.05, 0.18, (0, 0.6, 0), M.metal, axis="Y", segments=16),
-             c.box("MuzzleBrake", (0.12, 0.13, 0.07), (0, 1.32, 0), M.metal, bevel=0.012)]
+        # Twin medium cannon.
+        B = [c.box("TwinCradle", (0.34, 0.26, 0.12), (0, 0.1, 0), M.metal, bevel=0.015)]
+        for s in (-1, 1):
+            x = 0.1 * s
+            B += [c.cylinder(f"Tube{s}", 0.038, 1.3, (x, 0.65, 0), M.metal, axis="Y", segments=16, radius_top=0.034),
+                  c.cylinder(f"Evacuator{s}", 0.052, 0.18, (x, 0.6, 0), M.metal, axis="Y", segments=16),
+                  c.box(f"MuzzleBrake{s}", (0.11, 0.13, 0.07), (x, 1.32, 0), M.metal, bevel=0.012)]
         L = 1.39
     else:
         # Twin heavy cannon on a shared cradle.

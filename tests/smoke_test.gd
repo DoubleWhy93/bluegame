@@ -107,7 +107,7 @@ func _run() -> void:
 	game.units.erase(bait)
 
 	# One-use aircraft: each kind can be called once per reserve slot, and gunships leave afterwards.
-	for k: String in ["fighter", "bomber", "gunship"]:
+	for k: String in Defs.AIRCRAFT_ORDER:
 		game.air[Team.PLAYER][k] = 1
 		_check(game.call_air(Team.PLAYER, k, hq.global_position + Vector3(20, 0, 0)), "can call a %s" % k)
 		_check(not game.call_air(Team.PLAYER, k, hq.global_position), "a %s is used up" % k)

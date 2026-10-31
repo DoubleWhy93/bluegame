@@ -31,6 +31,8 @@ var _shown_factory: Building
 var _shown_tier := -1
 var _end_layer: CenterContainer
 var _end_title: Label
+var _pause_layer: PauseLayer
+var _switch_button: Button
 var _end_sub: Label
 var _next_button: Button
 var _goal_label: Label
@@ -79,7 +81,7 @@ func _ready() -> void:
 	top.add_child(_spacer(true))
 	var help := _panel()
 	top.add_child(help)
-	help.add_child(_label("WASD / edges: pan   Wheel: zoom\nDrag: select   Right-click: move / attack\nQ: all tanks   E: UFO   1-3: turrets   F/B/G: fighter / bomber / gunship\nClick a factory: U: upgrade, right-click: rally", 13, Color(0.7, 0.75, 0.8)))
+	help.add_child(_label("WASD / edges: pan   Wheel: zoom\nDrag: select   Right-click: move / attack\nQ: all tanks   E: UFO   1-6: turrets   F/B/G/T/R: aircraft\nClick a factory: U: upgrade, right-click: rally   Click a lab or airfield: X: switch   Esc / P: pause", 13, Color(0.7, 0.75, 0.8)))
 
 	var toast_row := CenterContainer.new()
 	toast_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -160,13 +162,20 @@ func _ready() -> void:
 	var sel := _panel()
 	sel.custom_minimum_size = Vector2(220, 0)
 	bottom.add_child(sel)
+	var sel_box := VBoxContainer.new()
+	sel.add_child(sel_box)
 	_selection_label = _label("", 15, Color(0.8, 0.85, 0.9))
-	sel.add_child(_selection_label)
+	sel_box.add_child(_selection_label)
+	_switch_button = _button("")
+	_switch_button.add_theme_font_size_override("font_size", 13)
+	_switch_button.custom_minimum_size = Vector2(0, 34)
+	_switch_button.pressed.connect(switch_selected)
+	sel_box.add_child(_switch_button)
 	bottom.add_child(_spacer(true))
 	var bar := _panel()
 	bottom.add_child(bar)
 	var buttons := HBoxContainer.new()
-	buttons.add_theme_constant_override("separation", 8)
+	buttons.add_theme_constant_override("separation", 4)
 	bar.add_child(buttons)
 	var i := 1
 	for kind: String in Defs.TURRET_ORDER:
@@ -192,11 +201,21 @@ func _ready() -> void:
 		_air_buttons[kind] = ab
 	bottom.add_child(_spacer(true))
 	var balance := Control.new()
-	balance.custom_minimum_size = Vector2(220, 0)
+	balance.custom_minimum_size = Vector2(16.0 + Minimap.SIZE.x, 0)
 	balance.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom.add_child(balance)
 
+	var minimap := Minimap.new()
+	minimap.setup(game)
+	minimap.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	minimap.offset_left = -16.0 - Minimap.SIZE.x
+	minimap.offset_top = -16.0 - Minimap.SIZE.y
+	minimap.offset_right = -16.0
+	minimap.offset_bottom = -16.0
+	add_child(minimap)
+
 	_build_end_screen()
+	_build_pause_menu()
 
 
 func _process(delta: float) -> void:
@@ -244,9 +263,21 @@ func _process(delta: float) -> void:
 	else:
 		_selection_label.text = "Selected\n%d tanks, %d UFOs" % [tanks, ufos]
 
+	var own_switch := sb != null and sb.team == Team.PLAYER and sb.can_switch() and tanks + ufos == 0
+	_switch_button.visible = own_switch
+	if own_switch:
+		_switch_button.text = "Build %s  [X]" % sb.next_output_name()
+
 	if _toast_left > 0.0:
 		_toast_left -= delta / maxf(Engine.time_scale, 0.001)
 		_toast.modulate.a = clampf(_toast_left, 0.0, 1.0)
+
+
+## Change what the selected lab or airfield builds.
+func switch_selected() -> void:
+	var sb := game.selected_building
+	if sb != null and sb.team == Team.PLAYER and sb.can_switch():
+		sb.switch_output()
 
 
 func _update_factory_panel() -> void:
@@ -307,6 +338,60 @@ func show_end(victory: bool) -> void:
 	var idx := Game.LEVELS.find(Game.level_name)
 	_next_button.visible = victory and idx >= 0 and idx + 1 < Game.LEVELS.size()
 	_end_layer.visible = true
+
+
+## Freezes the game behind a dimmed menu. Esc or P closes it again.
+func toggle_pause() -> void:
+	_pause_layer.visible = not _pause_layer.visible
+	get_tree().paused = _pause_layer.visible
+
+
+func _build_pause_menu() -> void:
+	_pause_layer = PauseLayer.new()
+	_pause_layer.hud = self
+	_pause_layer.color = Color(0, 0, 0, 0.55)
+	_pause_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_pause_layer.visible = false
+	add_child(_pause_layer)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_layer.add_child(center)
+	var p := _panel()
+	center.add_child(p)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	p.add_child(box)
+	var title := _label("PAUSED", 44, Color.WHITE)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	box.add_child(_label(String(game.level.get("objective", "")), 16, Color(0.8, 0.85, 0.9)))
+	var entries := [
+		["Resume", toggle_pause],
+		["Restart mission", func() -> void:
+			get_tree().paused = false
+			get_tree().reload_current_scene()],
+		["Mission select", func() -> void:
+			get_tree().paused = false
+			get_tree().change_scene_to_file("res://scenes/menu.tscn")],
+		["Quit to desktop", func() -> void: get_tree().quit()],
+	]
+	for e: Array in entries:
+		var b := _button(String(e[0]))
+		b.pressed.connect(e[1] as Callable)
+		box.add_child(b)
+
+
+class PauseLayer:
+	extends ColorRect
+
+	var hud: Hud
+
+	func _unhandled_key_input(event: InputEvent) -> void:
+		var k := event as InputEventKey
+		if visible and k.pressed and not k.echo and (k.keycode == KEY_ESCAPE or k.keycode == KEY_P):
+			get_viewport().set_input_as_handled()
+			hud.toggle_pause()
 
 
 func _build_end_screen() -> void:
@@ -379,7 +464,7 @@ func _spacer(horizontal: bool) -> Control:
 ## A command button with a sprite icon above its label (the label is stored as meta "label").
 func _icon_button(icon: Control, text: String) -> Button:
 	var b := _button("")
-	b.custom_minimum_size = Vector2(132, 104 if icon != null else 58)
+	b.custom_minimum_size = Vector2(106, 104 if icon != null else 58)
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -389,7 +474,7 @@ func _icon_button(icon: Control, text: String) -> Button:
 	if icon != null:
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.add_child(icon)
-	var l := _label(text, 13, Color(0.9, 0.9, 0.88))
+	var l := _label(text, 12, Color(0.9, 0.9, 0.88))
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(l)
@@ -440,12 +525,26 @@ class BarOverlay:
 		for t in game.turrets:
 			if t.hp < t.max_hp:
 				_bar(t, 30.0, 4.0, -1.0, Team.color(t.team))
+			_team_pip(t)
 		for u in game.units:
 			if u.hp < u.max_hp or u.selected:
 				_bar(u, 28.0, 4.0, -1.0, Team.color(u.team))
+			_team_pip(u)
 		if game.drag_active and game.drag_rect.size.length() > 8.0:
 			draw_rect(game.drag_rect, Color(0.4, 1.0, 0.6, 0.12), true)
 			draw_rect(game.drag_rect, Color(0.4, 1.0, 0.6, 0.8), false, 1.5)
+
+	## A small marker above a unit, always on: blue diamond for yours, red down-pointing triangle for the
+	## enemy, so ownership reads by shape as well as colour.
+	func _team_pip(e: Entity) -> void:
+		var p := game.view.to_viewport(e.global_position + Vector3.UP * e.bar_height) + Vector2(0.0, -13.0)
+		var pts := PackedVector2Array([p + Vector2(0, -9), p + Vector2(9, 0), p + Vector2(0, 9), p + Vector2(-9, 0)])
+		if e.team == Team.ENEMY:
+			pts = PackedVector2Array([p + Vector2(-10, -7), p + Vector2(10, -7), p + Vector2(0, 9)])
+		var edge := pts.duplicate()
+		edge.append(pts[0])
+		draw_colored_polygon(pts, Team.color(e.team))
+		draw_polyline(edge, Color(0.03, 0.03, 0.03, 0.9), 1.5, true)
 
 	## Green while healthy, amber when hurt, red when critical.
 	func _hp_color(f: float) -> Color:
@@ -480,14 +579,14 @@ class BarOverlay:
 	func _bar(e: Entity, w: float, h: float, progress: float, team_color: Color) -> void:
 		var p := game.view.to_viewport(e.global_position + Vector3.UP * e.bar_height)
 		var rect := Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
-		draw_rect(rect.grow(1.0), Color(0.05, 0.05, 0.05, 0.75))
+		draw_rect(rect.grow(2.0), team_color)
+		draw_rect(rect, Color(0.05, 0.05, 0.05, 0.9))
 		var f := clampf(e.hp / e.max_hp, 0.0, 1.0)
 		draw_rect(Rect2(rect.position, Vector2(w * f, h)), _hp_color(f))
 		# Subtle segment ticks every quarter, so health reads at a glance.
 		for q in [0.25, 0.5, 0.75]:
 			var x: float = rect.position.x + w * q
 			draw_line(Vector2(x, rect.position.y), Vector2(x, rect.end.y), Color(0, 0, 0, 0.35), 1.0)
-		draw_rect(Rect2(rect.position - Vector2(4.0, 0.0), Vector2(3.0, h)), team_color)
 		if progress >= 0.0:
 			draw_rect(Rect2(Vector2(rect.position.x, rect.end.y - 1.5), Vector2(w * clampf(progress, 0.0, 1.0), 1.5)),
 				Color(0.75, 0.92, 1.0, 0.95))

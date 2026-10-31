@@ -4,6 +4,8 @@ extends Unit
 ## below, then heads home. Unlike the fighter and bomber it's a real aircraft in the fight, so AA turrets,
 ## flak tanks and elite units can shoot it down.
 
+## Sprite sheet and Defs.AIRCRAFT entry.
+var plane := "gunship"
 var point := Vector3.ZERO
 var loiter := 12.0
 var heading := 0.0
@@ -12,18 +14,19 @@ var _leaving := false
 var _home := Vector3.ZERO
 
 
-func setup_gunship(p_game: Game, p_team: int, p_point: Vector3) -> void:
+func setup_gunship(p_game: Game, p_team: int, p_point: Vector3, p_plane := "gunship") -> void:
 	game = p_game
 	team = p_team
 	is_air = true
-	var d: Dictionary = Defs.AIRCRAFT.gunship
+	plane = p_plane
+	var d: Dictionary = Defs.AIRCRAFT[plane]
 	max_hp = d.hp
 	hp = max_hp
 	speed = d.speed
-	attack_range = d.range
-	damage = d.damage
-	fire_interval = d.cooldown
-	loiter = d.loiter
+	attack_range = float(d.get("range", 0.0))
+	damage = float(d.get("damage", 0.0))
+	fire_interval = float(d.get("cooldown", 1.0))
+	loiter = float(d.get("loiter", 0.0))
 	radius = 1.2
 	bar_height = 1.4
 	explosion_size = 2.0

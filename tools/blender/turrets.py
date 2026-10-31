@@ -1,7 +1,7 @@
-"""Defence turrets: Gun Turret, AA Turret and Cannon, modelled and pre-rendered to sprite sheets.
+"""Defence turrets: Gun, AA, Cannon, Mortar, Flame Bunker and Missile Rack, modelled and pre-rendered to sheets.
 
 Run:  blender -b --python tools/blender/turrets.py -- <out_dir> [kinds,comma,separated] [samples] [dirs]
-      e.g. blender -b --python tools/blender/turrets.py -- assets/sprites gun,aa,cannon
+      e.g. blender -b --python tools/blender/turrets.py -- assets/sprites gun,aa,cannon,mortar,flame,missile
 
 Each turret is a static base (rendered once, with its ground shadow) and a head that turns in 32
 directions about its pivot (frame 0 facing north, counter-clockwise), rendered once per team colour.
@@ -13,6 +13,9 @@ and turret_<kind>.json (frame sizes, anchors, pivot height, muzzle offset).
           tilted radar panel on a mast.
 - cannon: raised concrete emplacement ring; low faceted casemate with one long, heavy braked barrel and a
           stowage bustle.
+- mortar: sunken sandbagged pit with shell crates; one fat tube raised 55 degrees on a bipod.
+- flame:  low concrete dome with fuel drums at the back; small cupola with twin nozzles and a pilot light.
+- missile: pedestal mount with two tilted launcher boxes showing warheads, and a small radar panel.
 """
 import math
 import os
@@ -30,7 +33,7 @@ import unit_sheets as us  # noqa: E402
 
 args = c.script_args()
 OUT = os.path.abspath(args[0] if args else "assets/sprites")
-KINDS = args[1].split(",") if len(args) > 1 else ["gun", "aa", "cannon"]
+KINDS = args[1].split(",") if len(args) > 1 else ["gun", "aa", "cannon", "mortar", "flame", "missile"]
 SAMPLES = int(args[2]) if len(args) > 2 else 64
 DIRS = int(args[3]) if len(args) > 3 else 32  # fewer for quick test renders
 PAINT = (0.17, 0.16, 0.1)  # dull khaki, close to the Scrapper's drab
@@ -45,7 +48,7 @@ def mats():
         metal=c.material("Metal", (0.2, 0.2, 0.2), 0.9, 0.45),
         rubber=c.material("Rubber", (0.05, 0.05, 0.05), 0.0, 0.9),
         light=c.material("Light", (1.0, 0.9, 0.7), 0.0, 0.3, emission=(1.0, 0.85, 0.6)),
-        team=c.material("TeamMark", (0.85, 0.62, 0.12), 0.2, 0.5),
+        team=c.material("TeamMark", (0.1, 0.42, 0.95), 0.2, 0.5),
         dark=c.material("InsigniaDark", (0.05, 0.05, 0.05), 0.0, 0.7),
         hazard=c.material("Hazard", (0.8, 0.6, 0.05), 0.0, 0.6),
         sandbag=c.material("Sandbag", (0.4, 0.36, 0.25), 0.0, 0.95),
@@ -367,7 +370,117 @@ def build_cannon(M):
     return base, head, PIV, muzzle
 
 
-BUILD = {"gun": build_gun, "aa": build_aa, "cannon": build_cannon}
+def build_mortar(M):
+    b = []
+    # A sunken pit: concrete rim, sandbags round it, a dark floor, shell crates by the wall.
+    b.append(c.poly_z("Pad", octagon(0.98), 0.0, 0.1, M["concrete"], bevel=0.02))
+    b.append(c.poly_z("Rim", octagon(0.86), 0.1, 0.1, M["concrete"], bevel=0.015))
+    b.append(c.poly_z("Floor", octagon(0.66), 0.2, 0.012, M["dark"], bevel=0.0))
+    sandbag_ring(b, M, 0.8, 0.2, layers=2, count=20, gap=(250, 290))
+    for (x, y, r) in ((-0.42, -0.34, 25), (0.42, -0.36, -20)):
+        crate(b, M, (x, y, 0.27), size=(0.26, 0.16, 0.13), rot=r, mat="paint2")
+    for k in range(3):
+        b.append(c.cylinder(f"Round{k}", 0.04, 0.26, (-0.1 + k * 0.1, -0.5, 0.34), M["hazard"], segments=10))
+    base = c.join(b, "Base")
+
+    PIV = 0.26
+    h = []
+    h.append(c.cylinder("Baseplate", 0.3, 0.05, (0, 0, 0.03), M["metal"], segments=20))
+    h.append(c.cylinder("Ring", 0.2, 0.08, (0, 0, 0.09), M["paint2"], segments=20))
+    h.append(c.box("TeamPlate", (0.34, 0.14, 0.012), (0, -0.2, 0.13), M["team"], bevel=0.0))
+    # One fat tube raised 55 degrees on a bipod.
+    tilt = 55.0
+    L = 1.15
+    a = math.radians(tilt)
+    ty, tz = math.cos(a) * L, math.sin(a) * L
+    h.append(c.cylinder("Tube", 0.095, L, (0, ty / 2, 0.08 + tz / 2), M["paint"], axis="Y", segments=20,
+                        rot=(tilt, 0, 0)))
+    h.append(c.cylinder("Band", 0.115, 0.09, (0, ty * 0.45, 0.08 + tz * 0.45), M["team"], axis="Y", segments=20,
+                        rot=(tilt, 0, 0)))
+    h.append(c.cylinder("Lip", 0.115, 0.07, (0, ty, 0.08 + tz), M["metal"], axis="Y", segments=20, rot=(tilt, 0, 0)))
+    for side in (-1, 1):
+        h.append(c.cylinder(f"Bipod{side}", 0.022, 0.72, (0.17 * side, 0.3, 0.3), M["metal"], axis="Z", segments=8,
+                            rot=(-20, 14 * side, 0)))
+    head = c.join(h, "Head")
+    head.location = (0, 0, PIV)
+    muzzle = [ty, PIV + 0.08 + tz]
+    return base, head, PIV, muzzle
+
+
+def build_flame(M):
+    b = []
+    # A low, thick concrete dome half sunk in the ground: nearly all of it is the base.
+    b.append(c.poly_z("Pad", octagon(1.0), 0.0, 0.12, M["concrete"], bevel=0.02))
+    b.append(c.poly_z("Dome", octagon(0.82), 0.12, 0.42, M["concrete"], top_scale=0.72, bevel=0.03))
+    b.append(c.poly_z("DomeTop", octagon(0.6), 0.54, 0.1, M["concrete"], top_scale=0.8, bevel=0.02))
+    # Fuel drums and a pipe into the back of the bunker.
+    for k, (x, y) in enumerate(((-0.72, -0.62), (-0.46, -0.76), (-0.2, -0.84))):
+        b.append(c.cylinder(f"Drum{k}", 0.13, 0.36, (x, y, 0.3), M["rust"], segments=16))
+        b.append(c.box(f"DrumBand{k}", (0.2, 0.012, 0.04), (x + 0.02, y - 0.125, 0.33), M["hazard"], bevel=0.0,
+                       rot=(0, 0, 20)))
+    cable(b, M, [(-0.46, -0.72, 0.46), (-0.3, -0.66, 0.5), (-0.1, -0.56, 0.45)])
+    sandbag_ring(b, M, 0.94, 0.12, layers=1, count=24, gap=(190, 290))
+    base = c.join(b, "Base")
+
+    PIV = 0.64
+    h = []
+    h.append(c.cylinder("Collar", 0.36, 0.1, (0, 0, 0.05), M["metal"], segments=24))
+    h.append(c.poly_z("Cupola", octagon(0.33), 0.08, 0.2, M["paint"], top_scale=0.75, bevel=0.02))
+    h.append(c.box("TeamRoof", (0.3, 0.3, 0.008), (0, -0.03, 0.283), M["team"], bevel=0.0))
+    for side in (-1, 1):
+        h.append(c.box(f"TeamSide{side}", (0.012, 0.3, 0.1), (0.33 * side, -0.02, 0.17), M["team"], bevel=0.0,
+                       rot=(0, -12 * side, 0)))
+    # Two stubby flame nozzles with a pilot light.
+    for side in (-1, 1):
+        x = 0.1 * side
+        h.append(c.cylinder(f"Pipe{side}", 0.05, 0.5, (x, 0.5, 0.16), M["metal"], axis="Y", segments=14))
+        h.append(c.cylinder(f"Nozzle{side}", 0.07, 0.14, (x, 0.78, 0.16), M["rust"], axis="Y", segments=14,
+                            radius_top=0.09))
+    h.append(c.cylinder("Pilot", 0.025, 0.05, (0, 0.74, 0.25), M["light"], axis="Y", segments=10))
+    head = c.join(h, "Head")
+    head.location = (0, 0, PIV)
+    muzzle = [0.88, PIV + 0.16]
+    return base, head, PIV, muzzle
+
+
+def build_missile(M):
+    b = []
+    b.append(c.poly_z("Pad", octagon(0.98), 0.0, 0.1, M["concrete"], bevel=0.02))
+    b.append(c.cylinder("Pedestal", 0.34, 0.34, (0, 0, 0.26), M["paint2"], segments=24))
+    b.append(c.cylinder("Bearing", 0.42, 0.06, (0, 0, 0.42), M["metal"], segments=24))
+    hazard_band(b, M, 0.92, 0.11, 0.05)
+    for (x, y, r) in ((0.62, -0.5, 30), (-0.66, -0.42, -25)):
+        crate(b, M, (x, y, 0.1), size=(0.42, 0.16, 0.16), rot=r, mat="paint2")
+    base = c.join(b, "Base")
+
+    PIV = 0.45
+    h = []
+    h.append(c.box("Cradle", (0.5, 0.5, 0.2), (0, -0.05, 0.12), M["paint"], bevel=0.02))
+    h.append(c.box("TeamBack", (0.5, 0.012, 0.14), (0, -0.31, 0.13), M["team"], bevel=0.0))
+    # A tilted launcher box each side, four tubes showing red warheads.
+    tilt = 28.0
+    a = math.radians(tilt)
+    for side in (-1, 1):
+        x = 0.4 * side
+        h.append(c.box(f"Pod{side}", (0.3, 0.86, 0.3), (x, 0.1, 0.34), M["paint"], bevel=0.015, rot=(tilt, 0, 0)))
+        h.append(c.box(f"PodStripe{side}", (0.31, 0.1, 0.31), (x, -0.1, 0.235), M["team"], bevel=0.0, rot=(tilt, 0, 0)))
+        h.append(c.box(f"PodArm{side}", (0.12, 0.2, 0.12), (0.26 * side, -0.05, 0.16), M["metal"], bevel=0.01))
+        for i in range(2):
+            for k in range(2):
+                dx, dz = (i - 0.5) * 0.14, (k - 0.5) * 0.14
+                fy, fz = 0.1 + math.cos(a) * 0.43 - math.sin(a) * dz, 0.34 + math.sin(a) * 0.43 + math.cos(a) * dz
+                h.append(c.cylinder(f"Tip{side}{i}{k}", 0.05, 0.09, (x + dx, fy + 0.03, fz + 0.015), M["hazard"],
+                                    axis="Y", segments=10, radius_top=0.012, rot=(tilt, 0, 0)))
+    h.append(c.box("RadarMast", (0.05, 0.05, 0.4), (0, -0.14, 0.4), M["metal"], bevel=0.0))
+    h.append(c.box("Radar", (0.34, 0.03, 0.16), (0, -0.12, 0.64), M["metal"], bevel=0.006, rot=(-12, 0, 0)))
+    head = c.join(h, "Head")
+    head.location = (0, 0, PIV)
+    muzzle = [0.5, PIV + 0.55]
+    return base, head, PIV, muzzle
+
+
+BUILD = {"gun": build_gun, "aa": build_aa, "cannon": build_cannon, "mortar": build_mortar, "flame": build_flame,
+         "missile": build_missile}
 
 
 def run(kind):

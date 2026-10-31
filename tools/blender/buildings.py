@@ -52,7 +52,7 @@ PER_ROW = 8
 QUICK = os.environ.get("BUILDINGS_QUICK") == "1"
 TEAMS = {
     "neutral": (0.45, 0.45, 0.43),
-    "player": (0.95, 0.62, 0.1),
+    "player": (0.1, 0.42, 0.95),
     "enemy": (0.75, 0.12, 0.08),
 }
 

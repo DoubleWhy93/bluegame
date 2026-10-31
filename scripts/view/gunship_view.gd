@@ -10,7 +10,7 @@ var _shadow: Node2D
 
 func setup(p_ship: Gunship) -> void:
 	ship = p_ship
-	var sheet := "gunship" if not Sheet.meta("gunship").is_empty() else "fighter"
+	var sheet := ship.plane if not Sheet.meta(ship.plane).is_empty() else "fighter"
 	_sprite = Sheet.sprite(sheet, Sheet.team_variant(ship.team))
 	if sheet == "fighter":
 		_sprite.scale *= 1.25

@@ -113,7 +113,7 @@ def water_depth(gx, gz):
     return t * t * (3 - 2 * t)
 
 
-def tex(g, set_id, kind, scale, coords):
+def tex(g, set_id, kind, scale, coords, turn=0.0):
     path = os.path.abspath(os.path.join(ROOT, "textures", set_id, f"{set_id}_{kind}_1k.jpg"))
     n = g.node("ShaderNodeTexImage")
     n.image = bpy.data.images.load(path, check_existing=True)
@@ -121,6 +121,7 @@ def tex(g, set_id, kind, scale, coords):
         n.image.colorspace_settings.name = "Non-Color"
     mp = g.node("ShaderNodeMapping")
     mp.inputs["Scale"].default_value = (scale, scale, scale)
+    mp.inputs["Rotation"].default_value = (0.0, 0.0, math.radians(turn))
     g.link(coords, mp.inputs["Vector"])
     g.link(mp.outputs["Vector"], n.inputs["Vector"])
     return n.outputs["Color"]
@@ -150,17 +151,22 @@ def ground_material():
     z = sep.outputs["Z"]
     # Warp texture lookups with low-frequency noise so the scans don't tile visibly.
     warp = g.node("ShaderNodeTexNoise")
-    warp.inputs["Scale"].default_value = 0.15
+    warp.inputs["Scale"].default_value = 0.3
     g.link(raw, warp.inputs["Vector"])
     offset = g.node("ShaderNodeVectorMath")
     offset.operation = "MULTIPLY_ADD"
     g.link(warp.outputs["Color"], offset.inputs[0])
-    offset.inputs[1].default_value = (1.6, 1.6, 0.0)
+    offset.inputs[1].default_value = (2.4, 2.4, 0.0)
     g.link(raw, offset.inputs[2])
     co = offset.outputs["Vector"]
     macro = g.map_range(g.noise(co, 0.05, 3.0, 0.5), 0.35, 0.65)
-    fine = grade(g, tex(g, "burned_ground_01", "diff", 0.45, co), 0.7, 1.1)
-    dusty = grade(g, tex(g, "burned_ground_01", "diff", 0.17, co), 0.55, 0.9, 0.49)
+    # Two turned, differently scaled lookups of each scan, blended in patches: the repeat of either one
+    # never lines up with the other, so large maps don't show a grid.
+    patch = g.map_range(g.noise(co, 0.23, 3.0, 0.5), 0.44, 0.56)
+    fine = g.mix(patch, tex(g, "burned_ground_01", "diff", 0.45, co), tex(g, "burned_ground_01", "diff", 0.31, co, 37.0))
+    fine = grade(g, fine, 0.7, 1.1)
+    dusty = g.mix(patch, tex(g, "burned_ground_01", "diff", 0.17, co, 61.0), tex(g, "burned_ground_01", "diff", 0.11, co, 113.0))
+    dusty = grade(g, dusty, 0.55, 0.9, 0.49)
     dirt = g.mix(g.math("MULTIPLY", macro, 0.6), fine, dusty)
     rocks = grade(g, tex(g, "aerial_rocks_02", "diff", 0.16, co), 0.45, 0.65)
     rocky = g.map_range(g.noise(co, 0.06, 2.0, 0.5), 0.6, 0.7)
@@ -214,7 +220,7 @@ def water_material():
 
 def build_ground():
     # Fine grid over the map (river banks need it), extended well past the frame edges.
-    step = 0.25
+    step = 0.25 if W * D < 90000.0 else 0.5
     x0, x1 = -MARGIN - 40.0, W + MARGIN + 40.0
     z0, z1 = -MARGIN - 40.0, D + MARGIN + 40.0
     nx, nz = int((x1 - x0) / step) + 1, int((z1 - z0) / step) + 1
@@ -386,9 +392,14 @@ for y in range(NY):
         ch = ROWS[y][x]
         gx, gz = (x + 0.5) * TILE, (y + 0.5) * TILE
         if ch == "#":
-            outcrop(gx, gz)
+            # Deep inside a rock mass a few boulders are enough: the cells around them hide the ground.
+            walled = all(ROWS[max(0, min(NY - 1, y + dy))][max(0, min(NX - 1, x + dx))] == "#"
+                         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            if not walled or random.random() < 0.3:
+                outcrop(gx, gz)
         elif ch == "T":
-            thicket(gx, gz)
+            if NX * NY < 12000 or random.random() < 0.5:
+                thicket(gx, gz)
         elif ch == "=":
             # Group bridge cells by the river crossing they belong to (adjacent rows).
             key = next((k for k in bridge_groups if abs(k - y) <= 1), y)
@@ -432,7 +443,10 @@ height_px = int(round((v1 - v0) * sin_el * PPM))
 # The camera centre on screen: (u, v) = midpoints. Convert to a ground point: x = (u + v)/sqrt2, z = (v - u)/sqrt2.
 uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
 gx_c, gz_c = (uc + vc) / r2, (vc - uc) / r2
-render_setup.setup(width_px, height_px, width_px / PPM, samples=SAMPLES, transparent=False, target=(gx_c, -gz_c, 0.0))
+# Big maps run deeper along the view axis than the default camera distance, which would clip their corners.
+depth = (v1 - v0) * 0.5 * math.cos(math.radians(render_setup.ELEVATION)) + 50.0
+render_setup.setup(width_px, height_px, width_px / PPM, samples=SAMPLES, transparent=False, target=(gx_c, -gz_c, 0.0),
+                   distance=max(100.0, depth))
 OUT = os.path.splitext(OUT)[0] + ".jpg"
 scene = bpy.context.scene
 scene.render.image_settings.file_format = "JPEG"

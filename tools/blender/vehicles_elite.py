@@ -1,5 +1,7 @@
 """Juggernauts: each faction's elite Super Lab unit, a super-heavy land battleship (~3.4 m) that outclasses the
 T3 tanks. Twin-cannon main turret plus missile racks on the turret flanks for shooting at aircraft.
+Behemoths share the Juggernaut's hull (reuse its _hull sheets) under a huge casemate with one raised howitzer:
+render them with SPRITES_ONLY=turret.
 
 Run:  blender -b --python tools/blender/vehicles_elite.py -- <out_dir> [names...] [--meta <sprites_dir>]
       e.g. blender -b --python tools/blender/vehicles_elite.py -- assets/blender/vehicles
@@ -37,9 +39,9 @@ if "--meta" in args:
     META = args[i + 1]
     args = args[:i] + args[i + 2:]
 OUT = os.path.abspath(args[0] if args else "assets/blender/vehicles")
-NAMES = args[1:] or ["player_elite_t1", "enemy_elite_t1"]
+NAMES = args[1:] or ["player_elite_t1", "enemy_elite_t1", "player_behemoth_t1", "enemy_behemoth_t1"]
 PAINT = {"player": (0.15, 0.14, 0.08), "enemy": (0.05, 0.055, 0.062)}
-TEAM = {"player": (0.95, 0.62, 0.1), "enemy": (0.75, 0.12, 0.08)}
+TEAM = {"player": (0.1, 0.42, 0.95), "enemy": (0.75, 0.12, 0.08)}
 
 
 def mats(faction):
@@ -292,15 +294,52 @@ def enemy_elite(M):
     return hull, turret, b, (0, 0.72, 0.2), muzzle_y, []
 
 
+def howitzer(M, deck):
+    """The Behemoth's turret: a tall slab-sided casemate with a recoil cradle, and one enormous barrel."""
+    t = []
+    t.append(c.poly_z("Casemate", [(-0.72, -1.05), (0.72, -1.05), (0.82, 0.3), (0.5, 0.8), (-0.5, 0.8), (-0.82, 0.3)],
+                      0.0, 0.72, M["paint"], top_scale=0.86, bevel=0.03))
+    t.append(c.box("Bustle", (1.2, 0.5, 0.42), (0, -1.2, 0.26), M["paint"], bevel=0.02))
+    for i in range(4):
+        t.append(c.cylinder(f"RoundRack{i}", 0.08, 0.5, (-0.42 + i * 0.28, -1.28, 0.56), M["metal"], segments=12))
+        t.append(c.cylinder(f"RoundTip{i}", 0.08, 0.1, (-0.42 + i * 0.28, -1.28, 0.86), M["team"], segments=12,
+                            radius_top=0.02))
+    for side in (-1, 1):
+        t.append(c.box(f"TeamFlank{side}", (0.012, 1.1, 0.24), (0.77 * side, -0.3, 0.36), M["team"], bevel=0.0,
+                       rot=(0, -7 * side, 0)))
+    t.append(c.box("TeamRoof", (0.5, 0.42, 0.01), (0.2, -0.6, 0.725), M["team"], bevel=0.0))
+    t.append(c.cylinder("Cupola", 0.15, 0.14, (-0.34, -0.5, 0.78), M["metal"], segments=16))
+    t.append(c.box("Antenna", (0.014, 0.014, 0.4), (0.5, -0.9, 0.9), M["metal"], bevel=0.0))
+    for side in (-1, 1):
+        t.append(c.box(f"Trunnion{side}", (0.14, 0.5, 0.42), (0.34 * side, 0.68, 0.4), M["metal"], bevel=0.015))
+    turret = ve.join_at(t, "Turret")
+    turret.location = (0, -0.15, deck)
+    b = [c.cylinder("Sleeve", 0.26, 0.8, (0, 0.2, 0), M["metal"], axis="Y", segments=20),
+         c.cylinder("Tube", 0.14, 1.5, (0, 1.2, 0), M["metal"], axis="Y", segments=20, radius_top=0.12),
+         c.cylinder("Evacuator", 0.19, 0.34, (0, 1.2, 0), M["metal"], axis="Y", segments=20),
+         c.box("Brake", (0.44, 0.34, 0.3), (0, 2.0, 0), M["metal"], bevel=0.02)]
+    for side in (-1, 1):
+        b.append(c.cylinder(f"Recoil{side}", 0.05, 1.0, (0.17 * side, 0.4, 0.09), M["paint"], axis="Y", segments=12))
+    return turret, b, (0, 0.55, 0.42), 2.15
+
+
 def build(name):
     faction = name.split("_")[0]
     c.reset_scene()
     M = mats(faction)
     hull, turret, b_parts, b_loc, muzzle_y, exhaust = (player_elite if faction == "player" else enemy_elite)(M)
+    pitch = 0.0
+    if "behemoth" in name:
+        deck = turret.location.z
+        for ob in [turret] + b_parts:
+            bpy.data.objects.remove(ob, do_unlink=True)
+        turret, b_parts, b_loc, muzzle_y = howitzer(M, deck)
+        pitch = math.radians(16.0)
     piv = tuple(round(v, 4) for v in turret.location)
     barrel = ve.join_at(b_parts, "Barrel")
     barrel.parent = turret
     barrel.location = b_loc
+    barrel.rotation_euler = (pitch, 0, 0)
     c.empty("Muzzle", (0, muzzle_y, 0), parent=barrel)
     bpy.context.view_layer.update()
     hx, hy = ve.screen_extent([hull])

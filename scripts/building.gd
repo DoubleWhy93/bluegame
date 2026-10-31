@@ -15,7 +15,7 @@ var tank_type := "battle"
 var tier := 1
 ## Factories: where new tanks drive to (world point), or null for the default spot outside the door.
 var rally: Variant = null
-## Airfields: the aircraft this airfield builds ("bomber" or "gunship"; set in the level).
+## Airfields: the aircraft this airfield builds (one of Defs.PLANES; starts as set in the level).
 var plane := "bomber"
 ## Name used by level goals (e.g. "capture the lab"); empty for most buildings.
 var id := ""
@@ -49,11 +49,35 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int, p_tank :
 			timer = production_interval() * 0.7
 
 
+## Labs and airfields can build more than one thing.
+func can_switch() -> bool:
+	return kind == "lab" or kind == "airfield"
+
+
+## Name of what this lab or airfield would build after switch_output().
+func next_output_name() -> String:
+	if kind == "lab":
+		var i := Defs.LAB_UNITS.find(tank_type)
+		return String(Defs.tank_stats(Defs.LAB_UNITS[(i + 1) % Defs.LAB_UNITS.size()], 1).name)
+	return String(Defs.AIRCRAFT[Defs.PLANES[(Defs.PLANES.find(plane) + 1) % Defs.PLANES.size()]].name)
+
+
+## Move on to the next thing this lab or airfield builds. Work in progress is lost.
+func switch_output() -> void:
+	timer = 0.0
+	if kind == "lab":
+		tank_type = Defs.LAB_UNITS[(Defs.LAB_UNITS.find(tank_type) + 1) % Defs.LAB_UNITS.size()]
+	else:
+		plane = Defs.PLANES[(Defs.PLANES.find(plane) + 1) % Defs.PLANES.size()]
+
+
 func display_name() -> String:
 	if kind == "factory":
 		return "%s Factory" % String(Defs.TANKS[tank_type].name)
 	if kind == "airfield":
 		return "%s Airfield" % String(Defs.AIRCRAFT[plane].name)
+	if kind == "lab":
+		return "Super Lab (%s)" % String(Defs.tank_stats(tank_type, 1).name)
 	return String(Defs.BUILDINGS[kind].name)
 
 
@@ -157,6 +181,8 @@ func _process(delta: float) -> void:
 			if timer >= production_interval():
 				timer = 0.0
 				game.spawn_tank(self)
+				if game.ai_for(team) != null:
+					switch_output()
 		"radar", "airfield":
 			var k := "fighter" if kind == "radar" else plane
 			if int(game.air[team][k]) < int(Defs.AIRCRAFT[k].max):
@@ -167,6 +193,8 @@ func _process(delta: float) -> void:
 				(view as BuildingView).on_produced()
 				if team == Team.PLAYER:
 					game.hud.toast("%s ready  [%s]" % [String(Defs.AIRCRAFT[k].name), String(Defs.AIRCRAFT[k].key)], Team.color(team))
+				if kind == "airfield" and game.ai_for(team) != null:
+					switch_output()
 
 
 func take_damage(amount: float, attacker_team: int, from_air := false) -> void:

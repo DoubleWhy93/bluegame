@@ -148,8 +148,14 @@ func _think_turrets() -> void:
 	var enemy_ufos := game.count_units(opponent(), true)
 	if game.time - best_b.last_air_hit_time < 10.0 or game.count_turrets(team, "aa") < enemy_ufos + 1:
 		kind = "aa"
+	elif g >= 500.0 and randf() < 0.25:
+		kind = "missile"
 	elif g >= 450.0 and randf() < 0.4:
 		kind = "cannon"
+	elif g >= 300.0 and randf() < 0.35:
+		kind = "mortar"
+	elif g >= 250.0 and randf() < 0.3:
+		kind = "flame"
 	game.place_turret(team, kind, best_cell)
 
 
@@ -160,8 +166,15 @@ func _think_strike() -> void:
 		var tgt := _gunship_target()
 		if tgt != Vector3.INF:
 			game.call_air(team, "gunship", tgt)
-	var kind := "bomber" if int(game.air[team].bomber) > 0 else "fighter"
-	if int(game.air[team][kind]) <= 0:
+	if int(game.air[team].dropship) > 0:
+		var drop := _dropship_target()
+		if drop != Vector3.INF:
+			game.call_air(team, "dropship", drop)
+	var kind := ""
+	for k: String in ["bomber", "drone", "fighter"]:
+		if kind == "" and int(game.air[team][k]) > 0:
+			kind = k
+	if kind == "":
 		return
 	var r: float = Defs.STRIKE.radius
 	var candidates: Array[Vector3] = []
@@ -186,6 +199,14 @@ func _think_strike() -> void:
 			best = c
 	if best_v >= 3.0:
 		game.call_air(team, kind, best)
+
+
+## Next to an enemy mine or factory with no AA over it, a soft spot behind the lines.
+func _dropship_target() -> Vector3:
+	for b in game.buildings:
+		if b.team == opponent() and (b.kind == "mine" or b.kind == "factory") and game.aa_threat(b.global_position, team) == 0:
+			return b.global_position + Vector3(6.0, 0.0, 0.0)
+	return Vector3.INF
 
 
 func _gunship_target() -> Vector3:

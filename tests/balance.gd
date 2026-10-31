@@ -116,7 +116,8 @@ func _hp_share(list: Array[Tank]) -> float:
 	var hp := 0.0
 	var mx := 0.0
 	for t: Variant in list:
-		mx += t.max_hp if is_instance_valid(t) else 0.0
 		if is_instance_valid(t) and t.is_alive():
 			hp += t.hp
-	return hp / maxf(mx, 1.0)
+			mx = t.max_hp
+	# Dead tanks are gone by now but still count: this is the share of the whole side's HP.
+	return hp / maxf(mx * list.size(), 1.0)

@@ -34,7 +34,7 @@ def build():
         patch=c.material("Patch", (0.3, 0.3, 0.28), 0.5, 0.5),
         rust=c.material("Rust", (0.4, 0.17, 0.08), 0.4, 0.8),
         metal=c.material("Metal", (0.2, 0.2, 0.2), 0.9, 0.45),
-        team=c.material("TeamMark", (0.85, 0.62, 0.12), 0.2, 0.5),
+        team=c.material("TeamMark", (0.1, 0.42, 0.95), 0.2, 0.5),
         dark=c.material("InsigniaDark", (0.05, 0.05, 0.05), 0.0, 0.7),
         hazard=c.material("Hazard", (0.8, 0.6, 0.05), 0.0, 0.6),
         glass=c.material("Glass", (0.05, 0.07, 0.1), 0.8, 0.15),

@@ -110,6 +110,102 @@ class Level:
                     if self.ok(xx, yy) and self.g[yy][xx] not in "~=":
                         self.g[yy][xx] = base
 
+    # --- enlarging ---------------------------------------------------------
+    def grow(self, k, outposts=(), spread=1.25, base=9):
+        """Enlarge the finished layout k times per side. Terrain scales with the map, with wobbled edges.
+        Bases stay compact: nearby buildings of one side (with their turrets and units) move as a group,
+        spaced `spread` times wider; buildings within `base` cells count as one base. `outposts` then fills
+        the new ground; see outpost()."""
+        old_w, old_h, old_g = self.w, self.h, self.g
+        self.w, self.h = int(old_w * k), int(old_h * k)
+        new = []
+        for y in range(self.h):
+            row = []
+            for x in range(self.w):
+                ox = (x + 1.8 * math.sin(y * 0.19) + 1.1 * math.sin(y * 0.07 + 2.0)) / k
+                oy = (y + 1.8 * math.sin(x * 0.17) + 1.1 * math.sin(x * 0.06 + 1.0)) / k
+                row.append(old_g[min(old_h - 1, max(0, int(oy)))][min(old_w - 1, max(0, int(ox)))])
+            new.append(row)
+        self.g = new
+        things = [("b", b) for b in self.buildings]
+        things += [("t", t) for t in self.extra.get("turrets", [])] + [("u", u) for u in self.extra.get("units", [])]
+        groups = []
+        for item in things:
+            team, cell = item[1]["team"], item[1]["cell"]
+            near = [g for g in groups if g[0][1]["team"] == team and team != "neutral"
+                    and any(abs(o[1]["cell"][0] - cell[0]) + abs(o[1]["cell"][1] - cell[1])
+                        <= (base if item[0] == o[0] == "b" else 9) for o in g)]
+            merged = [item]
+            for g in near:
+                merged += g
+                groups.remove(g)
+            groups.append(merged)
+        self.buildings, self.reserved = [], set()
+        loose = []
+        for g in groups:
+            cx = sum(i[1]["cell"][0] for i in g) / len(g)
+            cy = sum(i[1]["cell"][1] for i in g) / len(g)
+            for tag, d in sorted(g, key=lambda i: i[0]):
+                x = int(round(cx * k + (d["cell"][0] - cx) * spread))
+                y = int(round(cy * k + (d["cell"][1] - cy) * spread))
+                if tag == "b":
+                    fields = {a: v for a, v in d.items() if a not in ("type", "team", "cell")}
+                    bx, by = self._free_spot(x, y, SIZES[d["type"]])
+                    self.add(d["type"], d["team"], bx, by, **fields)
+                else:
+                    loose.append((d, x, y))
+        for d, x, y in loose:
+            d["cell"] = list(self._free_spot(x, y, 1))
+            self.reserved.add(tuple(d["cell"]))
+        self._fill(old_w * old_h)
+        for o in outposts:
+            self.outpost(*o[:4], **(o[4] if len(o) > 4 else {}))
+
+    def _fits(self, x, y, s):
+        return all(self.ok(xx, yy) and self.g[yy][xx] in ".^" and (xx, yy) not in self.reserved
+                   for yy in range(y - 1, y + s + 1) for xx in range(x - 1, x + s + 1))
+
+    def _free_spot(self, x, y, s):
+        """The nearest cell to (x, y) where a footprint of s cells fits on open ground."""
+        for r in range(0, 40):
+            for dy in range(-r, r + 1):
+                for dx in range(-r, r + 1):
+                    if max(abs(dx), abs(dy)) == r and self._fits(x + dx, y + dy, s):
+                        return x + dx, y + dy
+        raise AssertionError(("no room", x, y))
+
+    def _fill(self, old_area):
+        """Rock, woods and rubble over the new open ground, so the space between bases isn't empty."""
+        extra = self.w * self.h - old_area
+        for _ in range(extra // 700):
+            self.ridge(self.rng.randrange(self.w), self.rng.randrange(self.h), self.rng.uniform(0, math.pi),
+                       self.rng.randint(4, 12))
+        for _ in range(extra // 3000):
+            self.blob(self.rng.randrange(6, self.w - 6), self.rng.randrange(6, self.h - 6),
+                      self.rng.uniform(3, 7), self.rng.uniform(2, 5), "T")
+        self.scatter("#", extra // 250, (0, self.w), (0, self.h))
+        for b in self.buildings:
+            base = "^" if self.get(*b["cell"]) == "^" else "."
+            for (x, y) in self._foot(b, 1):
+                if self.ok(x, y) and self.g[y][x] in "#T":
+                    self.g[y][x] = base
+        for t in self.extra.get("turrets", []) + self.extra.get("units", []):
+            x, y = t["cell"]
+            if self.g[y][x] in "#T":
+                self.g[y][x] = "."
+
+    def outpost(self, kind, team, fx, fy, **extra):
+        """Add a building at a fraction of the map. kind "guns" instead adds a three-turret battery."""
+        x, y = int(fx * self.w), int(fy * self.h)
+        if kind == "guns":
+            for i, (dx, dy, tk) in enumerate(((-3, -3, "gun"), (3, 0, "cannon"), (-3, 3, "aa"))):
+                c = list(self._free_spot(x + dx, y + dy, 1))
+                self.extra.setdefault("turrets", []).append({"team": team, "kind": tk, "cell": c})
+                self.reserved.add(tuple(c))
+            return
+        bx, by = self._free_spot(x, y, SIZES[kind])
+        self.add(kind, team, bx, by, **extra)
+
     # --- checks / output -------------------------------------------------
     def _foot(self, b, pad=0):
         s = SIZES[b["type"]]
@@ -178,6 +274,7 @@ def level_01():
     L.blob(12, 31, 3, 2, "T", mirror=True)
     L.blob(25, 9, 2, 2, "T", mirror=True)
     L.scatter("#", 10, (1, 27), (0, L.h), mirror=True)
+    L.grow(2, [("mine", "neutral", 0.3, 0.5), ("mine", "neutral", 0.7, 0.5), ("power", "neutral", 0.5, 0.12)], base=16)
     L.write("level_01", {
         "name": "First Light",
         "objective": "Capture the enemy HQ (red, east). Don't lose yours.",
@@ -230,6 +327,8 @@ def level_02():
                         {"team": "player", "type": "siege", "tier": 2, "cell": [13, 21]}]
     L.extra["air"] = {"player": {"bomber": 2, "gunship": 1}}
     L.extra["ai"] = {"income": 1.2}
+    L.grow(3, [("mine", "neutral", 0.3, 0.15), ("mine", "neutral", 0.3, 0.85), ("mine", "neutral", 0.55, 0.5),
+           ("tech", "neutral", 0.45, 0.2), ("power", "neutral", 0.45, 0.8), ("guns", "enemy", 0.68, 0.5)], base=16)
     L.write("level_02", {
         "name": "High Ground",
         "objective": "Capture the enemy HQ (east). The plateau in the middle is the key.",
@@ -275,6 +374,8 @@ def level_03():
     L.scatter("#", 14, (1, 63), (0, 40))
     L.extra["air"] = {"player": {"gunship": 3, "fighter": 1}, "enemy": {"bomber": 2}}
     L.extra["ai"] = {"income": 1.3}
+    L.grow(3, [("mine", "neutral", 0.3, 0.2), ("mine", "neutral", 0.7, 0.8), ("mine", "neutral", 0.3, 0.8),
+           ("mine", "neutral", 0.7, 0.2), ("tech", "neutral", 0.42, 0.5), ("power", "neutral", 0.58, 0.5)], base=16)
     L.write("level_03", {
         "name": "Black River",
         "objective": "Capture the enemy HQ across the river.",
@@ -323,6 +424,8 @@ def level_04():
     L.extra["start_tech"] = {"player": 60, "enemy": 150}
     L.extra["air"] = {"player": {"bomber": 2}}
     L.extra["goal"] = {"type": "capture", "ids": ["lab"]}
+    L.grow(3, [("mine", "neutral", 0.25, 0.15), ("mine", "neutral", 0.25, 0.85), ("mine", "neutral", 0.75, 0.15),
+           ("tech", "neutral", 0.3, 0.5), ("guns", "enemy", 0.68, 0.25), ("guns", "enemy", 0.68, 0.75)], base=16)
     L.write("level_04", {
         "name": "Iron Lab",
         "objective": "Capture the enemy's Super Lab inside the walled compound.",
@@ -374,6 +477,7 @@ def level_05():
     L.extra["air"] = {"player": {"fighter": 2, "bomber": 2}}
     L.extra["ai"] = {"income": 1.6}
     L.extra["goal"] = {"type": "survive", "seconds": 720}
+    L.grow(2, [("mine", "neutral", 0.3, 0.2), ("mine", "neutral", 0.3, 0.8), ("tech", "neutral", 0.45, 0.5)])
     L.write("level_05", {
         "name": "Last Stand",
         "objective": "Hold your canyon base for 12 minutes.",
@@ -420,6 +524,11 @@ def level_06():
     L.add("mine", "neutral", 20, 42)
     L.extra["air"] = {"player": {"fighter": 2}}
     L.extra["ai"] = {"income": 1.15}
+    L.grow(4.5, [("factory", "enemy", 0.68, 0.18, {"tank": "siege"}), ("guns", "enemy", 0.6, 0.18),
+             ("factory", "enemy", 0.68, 0.82, {"tank": "flak"}), ("guns", "enemy", 0.6, 0.82),
+             ("lab", "neutral", 0.5, 0.5), ("power", "neutral", 0.38, 0.5), ("radar", "neutral", 0.3, 0.08),
+             ("mine", "neutral", 0.3, 0.3), ("mine", "neutral", 0.3, 0.7), ("mine", "neutral", 0.52, 0.3),
+             ("mine", "neutral", 0.52, 0.7), ("tech", "neutral", 0.18, 0.08), ("tech", "neutral", 0.18, 0.92)])
     L.write("level_06", {
         "name": "Pincer",
         "objective": "Capture both enemy HQs, north and south.",
@@ -450,6 +559,8 @@ def level_07():
     L.add("mine", "neutral", 26, 9, mirror=True)
     L.add("radar", "neutral", 13, 2, mirror=True)
     L.add("power", "neutral", 29, 19)
+    L.grow(3, [("mine", "neutral", 0.2, 0.5), ("mine", "neutral", 0.8, 0.5), ("mine", "neutral", 0.4, 0.1),
+           ("mine", "neutral", 0.6, 0.9), ("tech", "neutral", 0.5, 0.15), ("tech", "neutral", 0.5, 0.85)], base=16)
     L.write("level_07", {
         "name": "Scorched Earth",
         "objective": "Capture the enemy HQ. There are no mines at home; the gold is all out in the open.",
@@ -502,6 +613,11 @@ def level_08():
     ]
     L.extra["air"] = {"player": {"bomber": 1}}
     L.extra["start_tech"] = {"player": 100}
+    L.grow(4.5, [("mine", "neutral", 0.22, 0.25), ("mine", "neutral", 0.22, 0.75), ("tech", "neutral", 0.2, 0.5),
+             ("mine", "neutral", 0.45, 0.2), ("factory", "neutral", 0.42, 0.8, {"tank": "flame"}),
+             ("airfield", "neutral", 0.5, 0.5, {"plane": "gunship"}), ("guns", "enemy", 0.72, 0.3),
+             ("mine", "enemy", 0.76, 0.75), ("guns", "enemy", 0.74, 0.7), ("tech", "neutral", 0.73, 0.5)],
+           spread=2.6)
     L.write("level_08", {
         "name": "The Gauntlet",
         "objective": "Fight up the valley and capture the enemy HQ.",

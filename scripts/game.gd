@@ -25,7 +25,8 @@ var _heights := PackedFloat32Array()
 var astar := AStarGrid2D.new()
 var gold := {Team.PLAYER: 0.0, Team.ENEMY: 0.0}
 ## One-use aircraft in reserve per side: kind (Defs.AIRCRAFT) -> count.
-var air := {Team.PLAYER: {"fighter": 0, "bomber": 0, "gunship": 0}, Team.ENEMY: {"fighter": 0, "bomber": 0, "gunship": 0}}
+var air := {Team.PLAYER: {"fighter": 0, "bomber": 0, "gunship": 0, "dropship": 0, "drone": 0},
+	Team.ENEMY: {"fighter": 0, "bomber": 0, "gunship": 0, "dropship": 0, "drone": 0}}
 var tech := {Team.PLAYER: 0.0, Team.ENEMY: 0.0}
 var buildings: Array[Building] = []
 var turrets: Array[Turret] = []
@@ -733,6 +734,21 @@ func ufo_strategic_target(t: int, from: Vector3) -> Entity:
 
 
 ## `unit_mult` scales the damage to units (tanks, aircraft) only, e.g. artillery built for structures.
+## Burns every hostile ground entity in a cone from `from` along `forward`. Ignores armour. Buildings in
+## range always burn: they're too big to miss.
+func burn_cone(t: int, from: Vector3, forward: Vector3, rng: float, cone: float, amount: float) -> void:
+	for list: Array in [units, turrets, buildings]:
+		for e: Entity in list.duplicate():
+			if not is_instance_valid(e) or not e.is_alive() or e.is_air or not Team.hostile(t, e.team):
+				continue
+			if e.flat_distance_to(from) > rng:
+				continue
+			var to := e.global_position - from
+			to.y = 0.0
+			if e is Building or to.length() < 0.5 or rad_to_deg(forward.angle_to(to.normalized())) <= cone:
+				e.take_damage(amount, t)
+
+
 func damage_area(t: int, p: Vector3, r: float, amount: float, unit_mult := 1.0) -> void:
 	for list: Array in [units.duplicate(), turrets.duplicate(), buildings]:
 		for e: Entity in list:
@@ -815,6 +831,19 @@ func place_turret(t: int, kind: String, c: Vector2i) -> bool:
 	return true
 
 
+## Set down a tank from the air, as near to `c` as there's room.
+func drop_tank(t: int, kind: String, tier: int, c: Vector2i) -> void:
+	var tk := Tank.new()
+	tk.setup(self, t, kind, tier)
+	world.add_child(tk)
+	tk.global_position = Defs.cell_to_world(nearest_free_cell(c))
+	units.append(tk)
+	Fx.ring(world, tk.global_position + Vector3.UP * 0.1, Team.color(t), 1.5)
+	var ai := ai_for(t)
+	if ai != null:
+		ai.on_tank_spawned(tk)
+
+
 ## Send one aircraft from a side's reserve at a ground point.
 func call_air(t: int, kind: String, point: Vector3) -> bool:
 	if int(air[t].get(kind, 0)) <= 0:
@@ -834,9 +863,15 @@ func call_air(t: int, kind: String, point: Vector3) -> bool:
 			b.team = t
 			b.point = point
 			world.add_child(b)
-		"gunship":
-			var g := Gunship.new()
-			g.setup_gunship(self, t, point)
+		"drone":
+			var d := DroneSwarm.new()
+			d.game = self
+			d.team = t
+			d.point = point
+			world.add_child(d)
+		"gunship", "dropship":
+			var g: Gunship = Gunship.new() if kind == "gunship" else Dropship.new()
+			g.setup_gunship(self, t, point, kind)
 			world.add_child(g)
 			var side := -1.0 if t == Team.PLAYER else 1.0
 			g.global_position = point + Vector3(side * 45.0, 4.5, randf_range(-6.0, 6.0))
@@ -868,8 +903,8 @@ func begin_air(kind: String) -> void:
 		return
 	var d: Dictionary = Defs.AIRCRAFT[kind]
 	if int(air[Team.PLAYER][kind]) <= 0:
-		var where := "a radar" if kind == "fighter" else "a %s airfield" % String(d.name).to_lower()
-		hud.toast("No %s ready. Hold %s to build them." % [String(d.name).to_lower(), where], Color(1, 0.6, 0.4))
+		var where := "a radar" if kind == "fighter" else "an airfield set to build them"
+		hud.toast("No %s ready. Hold %s." % [String(d.name).to_lower(), where], Color(1, 0.6, 0.4))
 		return
 	build_mode = ""
 	_clear_markers()
@@ -918,7 +953,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				begin_build("aa")
 			KEY_3:
 				begin_build("cannon")
-			KEY_F, KEY_4:
+			KEY_4:
+				begin_build("mortar")
+			KEY_5:
+				begin_build("flame")
+			KEY_6:
+				begin_build("missile")
+			KEY_T:
+				begin_air("dropship")
+			KEY_R:
+				begin_air("drone")
+			KEY_X:
+				hud.switch_selected()
+			KEY_F:
 				begin_air("fighter")
 			KEY_B:
 				begin_air("bomber")
@@ -929,9 +976,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_E:
 				select_ufo()
 			KEY_ESCAPE:
-				cancel_modes()
-				_clear_selection()
-				selected_building = null
+				if build_mode != "" or air_mode != "":
+					cancel_modes()
+				else:
+					hud.toggle_pause()
+			KEY_P:
+				hud.toggle_pause()
 			KEY_U:
 				if selected_building != null and not upgrade_factory(Team.PLAYER, selected_building) and selected_building.kind == "factory":
 					hud.toast("Not enough tech points." if selected_building.upgrade_cost() > 0 else "Already at the top tier.", Color(1, 0.6, 0.4))

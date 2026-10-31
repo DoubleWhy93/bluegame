@@ -227,6 +227,15 @@ static func muzzle_dust(_parent: Node, ground_pos: Vector3) -> void:
 	p.scale_amount_max = 0.8
 
 
+## A quick spit of welding sparks with a blue-white flash.
+static func weld_sparks(at: Vector2) -> void:
+	_flash(at, Color(0.7, 0.85, 1.0), 1.4, 1.6, 0.12)
+	var p := _burst(at, 8, 0.35, Color(4, 3.5, 2.2), Color(1, 0.5, 0.1, 0), 90.0, 180.0)
+	p.gravity = Vector2(0, 260)
+	p.scale_amount_min = 0.08
+	p.scale_amount_max = 0.16
+
+
 static func muzzle_flash(_parent: Node, pos: Vector3, size := 1.0) -> void:
 	var at := WorldView.to_screen(pos)
 	_flash(at, Color(1.0, 0.75, 0.4), 2.0, 3.0 * size, 0.15)
@@ -424,6 +433,13 @@ static func draw_ground_ring(ci: CanvasItem, center: Vector2, radius_m: float, c
 		var a := TAU * i / 40.0
 		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry))
 	ci.draw_polyline(pts, color, width, true)
+
+
+## Ownership mark under a unit or turret: a filled team-colour disc with a bright rim.
+static func draw_team_disc(ci: CanvasItem, center: Vector2, radius_m: float, team: int) -> void:
+	var c := Team.color(team)
+	draw_ellipse(ci, center, radius_m, Color(c, 0.3))
+	draw_ground_ring(ci, center, radius_m, Color(c, 1.0), 3.0)
 
 
 ## Short-lived dynamic light that fades out; lights units and ground through their normal maps.

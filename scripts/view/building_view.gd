@@ -22,6 +22,12 @@ var _pulse_t := 0.0
 var _sign: PanelContainer
 var _sign_icon: SheetIcon
 var _sign_tier := -1
+## Ownership: a team-colour outline around the footprint on the ground, and a waving flag at its corner.
+var _plate: Node2D
+var _flag: Node2D
+## Factories at work: a beacon by the door and bursts of welding sparks inside.
+var _beacon: PointLight2D
+var _spark_t := 0.0
 
 
 func setup(p_building: Building) -> void:
@@ -41,8 +47,10 @@ func setup(p_building: Building) -> void:
 	if building.kind == "factory":
 		_make_sign()
 	_make_ambient()
+	_make_team_marks()
 	WorldView.current.units.add_child(self)
 	position = WorldView.to_screen(building.position)
+	_plate.position = position
 	_anim = randf() * 10.0
 	_update_team()
 
@@ -76,6 +84,7 @@ func _process(delta: float) -> void:
 	elif _sign != null and building.tier != _sign_tier:
 		_update_sign()
 	_animate_ambient(delta)
+	_animate_work(delta)
 	var m := Sheet.meta(_sheet)
 	var frames := int(m.get("frames", 1))
 	if frames > 1 and building.team != Team.NEUTRAL:
@@ -164,9 +173,70 @@ func _update_sign() -> void:
 	(_sign.get_theme_stylebox("panel") as StyleBoxFlat).border_color = Team.color(_team)
 
 
+func _make_team_marks() -> void:
+	_plate = Node2D.new()
+	var half := Vector2(building.size) * Defs.TILE * 0.5 + Vector2.ONE * 0.35
+	_plate.draw.connect(func() -> void:
+		var c := Team.color(_team)
+		var pts := PackedVector2Array()
+		for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			pts.append(Iso.to_screen(half * q))
+		_plate.draw_colored_polygon(pts, Color(c, 0.22))
+		pts.append(pts[0])
+		_plate.draw_polyline(pts, Color(c, 1.0), 4.0, true))
+	WorldView.current.shadows.add_child(_plate)
+	_flag = Node2D.new()
+	# Planted at the footprint's west corner, clear of the building.
+	_flag.position = Iso.to_screen(Vector2(-half.x, half.y))
+	_flag.z_index = 2
+	_flag.draw.connect(_draw_flag)
+	add_child(_flag)
+
+
+func _draw_flag() -> void:
+	var t := Time.get_ticks_msec() * 0.006 + position.x
+	_flag.draw_line(Vector2(0, 0), Vector2(0, -92), Color(0.12, 0.12, 0.12), 3.0)
+	var top := PackedVector2Array()
+	var bottom := PackedVector2Array()
+	for i in 7:
+		var x := i * 8.0
+		var y := sin(t + i * 0.9) * (0.6 + i * 0.5)
+		top.append(Vector2(x, -92.0 + y))
+		bottom.insert(0, Vector2(x, -60.0 + y))
+	_flag.draw_colored_polygon(top + bottom, Team.color(_team))
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_plate):
+		_plate.queue_free()
+
+
+## While a factory or lab builds: its door beacon pulses quicker as the vehicle nears completion, and
+## welding sparks flash inside. Small on purpose, and it stops when idle or neutral.
+func _animate_work(delta: float) -> void:
+	_flag.queue_redraw()
+	if building.kind != "factory" and building.kind != "lab":
+		return
+	if _team == Team.NEUTRAL or building.hp <= 0.0:
+		_beacon.energy = 0.0
+		return
+	var progress := clampf(building.production_progress(), 0.0, 1.0)
+	_beacon.energy = 0.5 + 0.9 * maxf(0.0, sin(Time.get_ticks_msec() * (0.004 + 0.012 * progress)))
+	_spark_t -= delta
+	if _spark_t <= 0.0:
+		_spark_t = randf_range(0.5, 1.8)
+		var half := Vector2(building.size) * Defs.TILE * 0.5
+		var at := Vector2(randf_range(0.2, 0.85) * half.x * building.exit_side, randf_range(-0.6, 0.6) * half.y)
+		Fx.weld_sparks(position + Iso.to_screen(at, randf_range(0.5, 1.5)))
+
+
 ## Per-kind working animation, on top of the sprite sheet's own frames.
 func _make_ambient() -> void:
 	var half := Vector2(building.size) * Defs.TILE * 0.5
+	if building.kind == "factory" or building.kind == "lab":
+		_beacon = Fx.light(Color(1.0, 0.65, 0.2), 0.0, 3.0)
+		_beacon.position = Iso.to_screen(Vector2(half.x * building.exit_side, half.y * 0.5), 1.8)
+		add_child(_beacon)
 	match building.kind:
 		"power":
 			# Cooling towers vent white steam (their tops come from the sheet's "smoke" list) and hum.
@@ -236,6 +306,8 @@ func _update_team() -> void:
 	if _sign != null:
 		_update_sign()
 	Sheet.set_variant(_sprite, _sheet, Sheet.team_variant(_team))
+	_plate.queue_redraw()
+	_flag.visible = _team != Team.NEUTRAL
 	for s in _stacks:
 		s.emitting = _team != Team.NEUTRAL
 	for l in _lights:

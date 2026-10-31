@@ -2,6 +2,7 @@ class_name Turret
 extends Entity
 ## A defensive structure bought with gold and placed on a building's build point.
 ## Ground guns shoot enemy units first, then enemy turrets, then enemy buildings in range; AA shoots air only.
+## The mortar lobs splash shells and can't hit anything close; the flame bunker burns a cone in front of it.
 
 var kind := ""
 var cell := Vector2i.ZERO
@@ -12,6 +13,9 @@ var fire_interval := 1.0
 var hits_air := false
 var hits_ground := true
 var pen := 0.0
+var min_range := 0.0
+var splash := 0.0
+var cone := 30.0
 var cooldown := 0.0
 var target: Entity = null
 ## Head heading (radians, 0 = north, counter-clockwise), drawn by TurretView.
@@ -35,6 +39,9 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int) -> void:
 	hits_air = def.air
 	hits_ground = def.ground
 	pen = def.pen
+	min_range = float(def.get("min_range", 0.0))
+	splash = float(def.get("splash", 0.0))
+	cone = float(def.get("cone", 30.0))
 	radius = 0.8
 	bar_height = 2.4
 	position = Defs.cell_to_world(cell)
@@ -54,7 +61,7 @@ func _process(delta: float) -> void:
 	# Re-scan while shooting at a structure, so a unit that comes into range takes priority.
 	if (target == null or not target is Unit) and _retarget <= 0.0:
 		_retarget = 0.4
-		var unit := game.find_hostile_unit(team, global_position, attack_range, hits_air, hits_ground)
+		var unit := _find_unit()
 		if unit != null:
 			target = unit
 		elif target == null and hits_ground:
@@ -69,6 +76,22 @@ func _process(delta: float) -> void:
 		_fire()
 
 
+## Nearest hostile unit this turret can reach.
+func _find_unit() -> Unit:
+	if min_range <= 0.0:
+		return game.find_hostile_unit(team, global_position, attack_range, hits_air, hits_ground)
+	var best: Unit = null
+	var best_d := INF
+	for u in game.units:
+		if u.is_air or not u.is_alive() or not Team.hostile(team, u.team):
+			continue
+		var d := u.flat_distance_to(global_position)
+		if d >= min_range and d <= attack_range and d < best_d:
+			best_d = d
+			best = u
+	return best
+
+
 ## Nearest enemy turret in range, else the nearest enemy (not neutral) building.
 func _find_structure() -> Entity:
 	var best: Entity = null
@@ -78,7 +101,7 @@ func _find_structure() -> Entity:
 			if e.team == team or e.team == Team.NEUTRAL or not e.is_alive():
 				continue
 			var d := e.flat_distance_to(global_position)
-			if d <= attack_range and d < best_d:
+			if d >= min_range and d <= attack_range and d < best_d:
 				best_d = d
 				best = e
 		if best != null:
@@ -87,7 +110,10 @@ func _find_structure() -> Entity:
 
 
 func _valid(u: Variant) -> bool:
-	return is_instance_valid(u) and u.is_alive() and u.flat_distance_to(global_position) <= attack_range
+	if not is_instance_valid(u) or not u.is_alive():
+		return false
+	var d: float = u.flat_distance_to(global_position)
+	return d >= min_range and d <= attack_range
 
 
 func _fire() -> void:
@@ -112,6 +138,24 @@ func _fire() -> void:
 			Fx.muzzle_flash(game.world, muzzle, 1.5)
 			Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
 			_shoot_shell(muzzle)
+			return
+		"mortar":
+			var d := target.flat_distance_to(global_position)
+			var a := randf() * TAU
+			var spread := randf() * 1.4 * d / attack_range
+			var point := Vector3(target.global_position.x, 0.0, target.global_position.z) + Vector3(cos(a), 0.0, sin(a)) * spread
+			if target is Building:
+				point = (target as Building).closest_point(global_position, 0.8)
+			Shell.lob(game, team, muzzle, point, damage, splash)
+			Fx.muzzle_blast(game.world, muzzle, forward, 0.9)
+			return
+		"flame":
+			Fx.flame_jet(game.world, muzzle, forward, attack_range)
+			game.burn_cone(team, global_position, forward, attack_range, cone, damage)
+			return
+		"missile":
+			Shell.missile(game, team, muzzle, target, damage).pen = pen
+			Fx.muzzle_blast(game.world, muzzle, forward, 0.5)
 			return
 	target.take_damage(damage, team)
 

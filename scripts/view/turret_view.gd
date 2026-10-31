@@ -38,7 +38,13 @@ func _update() -> void:
 	_head.position = Iso.to_screen(-Iso.forward(turret.yaw) * _recoil * 0.08)
 
 
+func _draw() -> void:
+	if is_instance_valid(turret) and turret.is_alive():
+		Fx.draw_team_disc(self, Vector2.ZERO, 0.95, turret.team)
+
+
 func on_destroyed() -> void:
+	queue_redraw()
 	_head.modulate = Color(0.3, 0.27, 0.25)
 	_head.position += Vector2(randf_range(-4, 4), randf_range(0, 4))
 	var smoke := Fx.smoke_column(self, Vector2(0, -16), 0.8)

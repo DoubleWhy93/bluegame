@@ -372,12 +372,12 @@ def battle_turret(M, tier):
         t.append(c.box("Periscope", (0.08, 0.06, 0.06), (0.1, 0.18, 0.3), M["dark"], bevel=0.004))
         t.append(c.box("TurretStripe", (0.62, 0.012, 0.05), (0, -0.365, 0.14), M["team"], bevel=0.0))
         for side in (-1, 1):
-            b.append(c.cylinder(f"Tube{side}", 0.022, 1.1, (0.06 * side, 0.55, 0), M["metal"], axis="Y", segments=12))
-            b.append(c.cylinder(f"Flash{side}", 0.032, 0.12, (0.06 * side, 1.08, 0), M["metal"], axis="Y",
+            b.append(c.cylinder(f"Tube{side}", 0.032, 1.1, (0.1 * side, 0.55, 0), M["metal"], axis="Y", segments=12))
+            b.append(c.cylinder(f"Flash{side}", 0.046, 0.12, (0.1 * side, 1.08, 0), M["metal"], axis="Y",
                                 segments=12))
-            b.append(c.cylinder(f"Recoil{side}", 0.035, 0.25, (0.06 * side, 0.12, 0), M["metal"], axis="Y",
+            b.append(c.cylinder(f"Recoil{side}", 0.046, 0.25, (0.1 * side, 0.12, 0), M["metal"], axis="Y",
                                 segments=12))
-        b.append(c.box("Yoke", (0.2, 0.06, 0.05), (0, 0.4, 0), M["metal"], bevel=0.006))
+        b.append(c.box("Yoke", (0.3, 0.06, 0.05), (0, 0.4, 0), M["metal"], bevel=0.006))
         return t, b, (0, 0.45, 0.13), 0, 1.15
     # Heavy: big faceted turret with a bustle, cheek armour, smoke launchers, light bar and TWIN long cannons.
     t.append(turret_body(M, "TurretBody", 0.52, 0.48, 0.52, 0.34, top=0.76))

@@ -6,7 +6,7 @@ const PAN_SPEED := 1500.0
 const EDGE := 10.0
 ## Zoom 1 draws sprites at Iso.PPM; this draws them pixel for pixel as rendered.
 const NATIVE := Iso.RENDER_PPM / Iso.PPM
-const MIN_ZOOM := NATIVE * 0.45
+const MIN_ZOOM := NATIVE * 0.2
 const MAX_ZOOM := NATIVE * 1.25
 
 ## Allowed camera centre, canvas pixels.

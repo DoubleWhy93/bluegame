@@ -26,6 +26,8 @@ static func sheet_name(team: int, kind: String, tier: int) -> String:
 	# A sheet counts once it has been rendered (its json has a frame grid and the hull image exists).
 	if Sheet.meta(n).has("frames") and ResourceLoader.exists(Sheet.DIR + n + "_hull.png"):
 		return n
+	if kind == "behemoth":
+		return sheet_name(team, "elite", 1)
 	if kind == "elite":
 		return sheet_name(team, "battle", 3)
 	return String(FALLBACK.get(team, "scrapper"))
@@ -84,8 +86,11 @@ func _update() -> void:
 
 
 func _draw() -> void:
-	if is_instance_valid(tank) and tank.selected:
-		Fx.draw_ground_ring(self, Vector2.ZERO, _ring_r, Color(0.45, 1.0, 0.6, 0.9))
+	if not is_instance_valid(tank) or not tank.is_alive():
+		return
+	Fx.draw_team_disc(self, Vector2.ZERO, _ring_r, tank.team)
+	if tank.selected:
+		Fx.draw_ground_ring(self, Vector2.ZERO, _ring_r + 0.2, Color(0.45, 1.0, 0.6, 0.9))
 
 
 ## The tank is gone: leave a burnt-out hulk that burns, smokes, then fades away.
