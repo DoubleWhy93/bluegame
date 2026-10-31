@@ -31,6 +31,7 @@ var _shown_factory: Building
 var _shown_tier := -1
 var _end_layer: CenterContainer
 var _end_title: Label
+var _end_story: Label
 var _pause_layer: PauseLayer
 var _switch_button: Button
 var _end_sub: Label
@@ -177,23 +178,26 @@ func _ready() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 4)
 	bar.add_child(buttons)
-	var i := 1
 	for kind: String in Defs.TURRET_ORDER:
+		if not game.allows_turret(Team.PLAYER, kind):
+			continue
 		var def: Dictionary = Defs.TURRETS[kind]
 		var sheet := "turret_" + kind
 		var icon := SheetIcon.make(54)
 		icon.add_layer(sheet, sheet + "_base", "", 0, "base_frame", "base_anchor")
 		icon.add_layer(sheet, sheet + "_head", "player", ICON_FRAME)
-		var b := _icon_button(icon, "%s\n$%d   [%d]" % [def.name, def.cost, i])
+		var b := _icon_button(icon, "%s\n$%d   [%d]" % [def.name, def.cost, Defs.TURRET_ORDER.find(kind) + 1])
 		b.pressed.connect(game.begin_build.bind(kind))
 		buttons.add_child(b)
 		_buttons[kind] = b
-		i += 1
 	_ufo_button = _icon_button(SheetIcon.make(54).add_layer("ufo", "ufo", "player", 0), "")
 	_ufo_label = _ufo_button.get_meta("label")
 	_ufo_button.pressed.connect(game.select_ufo)
+	_ufo_button.visible = game.allows_ufo(Team.PLAYER)
 	buttons.add_child(_ufo_button)
 	for kind: String in Defs.AIRCRAFT_ORDER:
+		if not game.allows_air(Team.PLAYER, kind):
+			continue
 		var sheet := kind if not Sheet.meta(kind).is_empty() else "fighter"
 		var ab := _icon_button(SheetIcon.make(54).add_layer(sheet, sheet, "player", 26), "")
 		ab.pressed.connect(game.begin_air.bind(kind))
@@ -329,6 +333,10 @@ func set_hint(text: String) -> void:
 
 
 func show_end(victory: bool) -> void:
+	if victory:
+		Progress.mark_cleared(Game.level_name)
+	_end_story.text = String(game.level.get("outro", "")) if victory else ""
+	_end_story.visible = _end_story.text != ""
 	_end_title.text = "VICTORY" if victory else "DEFEAT"
 	_end_title.add_theme_color_override("font_color", Team.color(Team.PLAYER).lightened(0.3) if victory else Team.color(Team.ENEMY).lightened(0.2))
 	var goal := game.objective()
@@ -408,6 +416,11 @@ func _build_end_screen() -> void:
 	_end_title = _label("", 64, Color.WHITE)
 	_end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_end_title)
+	_end_story = _label("", 18, Color(0.86, 0.85, 0.82))
+	_end_story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_end_story.custom_minimum_size = Vector2(640, 0)
+	_end_story.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_end_story)
 	_end_sub = _label("", 18, Color(0.8, 0.85, 0.9))
 	_end_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_end_sub)

@@ -50,19 +50,19 @@ func _ready() -> void:
 	lbox.add_child(_list)
 	for i in Game.LEVELS.size():
 		var name: String = Game.LEVELS[i]
-		var data := _load(name)
+		var data := load_level(name)
 		if data.is_empty():
 			continue
-		var b := _button("%d.  %s" % [i + 1, String(data.get("name", name))])
+		var b := _button("%d.  %s%s" % [i + 1, String(data.get("name", name)), "   (cleared)" if Progress.cleared(name) else ""])
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.pressed.connect(_show.bind(name))
 		_list.add_child(b)
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	lbox.add_child(spacer)
-	var quit := _button("Quit")
-	quit.pressed.connect(func() -> void: get_tree().quit())
-	lbox.add_child(quit)
+	var back := _button("Back")
+	back.pressed.connect(_back)
+	lbox.add_child(back)
 
 	var right := _panel()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -108,7 +108,16 @@ func _ready() -> void:
 		get_tree().quit()
 
 
-func _load(name: String) -> Dictionary:
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_back()
+
+
+func _back() -> void:
+	get_tree().change_scene_to_file("res://scenes/title.tscn")
+
+
+static func load_level(name: String) -> Dictionary:
 	var path := "res://levels/%s.json" % name
 	if not FileAccess.file_exists(path):
 		return {}
@@ -118,9 +127,11 @@ func _load(name: String) -> Dictionary:
 
 func _show(name: String) -> void:
 	_chosen = name
-	var d := _load(name)
+	var d := load_level(name)
 	_title.text = String(d.get("name", name)).to_upper()
 	var t := ""
+	if d.has("story"):
+		t += "[i][color=#d8c8a0]%s[/color][/i]\n\n" % String(d.story)
 	for p: String in d.get("briefing", []):
 		t += p + "\n\n"
 	t += "[b][color=#ffb347]Objective:[/color][/b] " + String(d.get("objective", "")) + "\n\n"
@@ -135,7 +146,33 @@ func _show(name: String) -> void:
 		t += "[b][color=#ff6650]Enemy intelligence:[/color][/b]\n"
 		for line: String in theirs:
 			t += "  •  " + line + "\n"
+	var limits := _rule_lines(d)
+	if not limits.is_empty():
+		t += "\n[b][color=#ffb347]Mission rules:[/color][/b]\n"
+		for line: String in limits:
+			t += "  •  " + line + "\n"
 	_body.text = t
+
+
+func _rule_lines(d: Dictionary) -> Array[String]:
+	var r: Dictionary = d.get("rules", {}).get("player", {})
+	var lines: Array[String] = []
+	if r.has("turrets"):
+		lines.append("Turrets: " + _names(r.turrets, Defs.TURRETS))
+	if r.has("aircraft"):
+		lines.append("Aircraft: " + _names(r.aircraft, Defs.AIRCRAFT))
+	if not bool(r.get("ufo", true)):
+		lines.append("No UFOs")
+	return lines
+
+
+func _names(kinds: Array, defs: Dictionary) -> String:
+	if kinds.is_empty():
+		return "none"
+	var names: Array[String] = []
+	for k: String in kinds:
+		names.append(String(defs[k].name))
+	return ", ".join(names)
 
 
 func _begin() -> void:

@@ -130,10 +130,20 @@ func _run() -> void:
 	_check(mine.damage_by.is_empty(), "damage tally resets after a capture")
 
 	var kinds := {}
-	for b in game.buildings:
-		if b.kind == "factory":
-			kinds[b.tank_type] = true
-	_check(kinds.size() == Defs.TANK_ORDER.size(), "the level has a factory for every tank type")
+	for name: String in Game.LEVELS:
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://levels/%s.json" % name))
+		for d: Dictionary in data.buildings:
+			if d.type == "factory":
+				kinds[d.tank] = true
+	_check(kinds.size() == Defs.TANK_ORDER.size(), "the campaign has a factory for every tank type")
+
+	# Mission rules limit what each side can use.
+	game.level["rules"] = {"player": {"turrets": ["gun"], "aircraft": ["gunship", "drone"], "lab": ["behemoth"], "ufo": false}}
+	_check(not game.allows_turret(Team.PLAYER, "cannon") and game.allows_turret(Team.ENEMY, "cannon"), "turret rules are per side")
+	_check(game.planes(Team.PLAYER) == ["gunship", "drone"], "airfields only offer allowed aircraft")
+	_check(game.lab_units(Team.PLAYER) == ["behemoth"], "labs only offer allowed units")
+	_check(not game.allows_ufo(Team.PLAYER) and game.allows_ufo(Team.ENEMY), "UFOs can be banned for one side")
+	game.level.erase("rules")
 	var was := fac.tank_type
 	fac._on_depleted(Team.ENEMY)
 	_check(fac.tier == 1 and fac.tank_type == was and fac.rally == null, "captured factory keeps its type, resets tier and rally")

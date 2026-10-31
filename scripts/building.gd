@@ -49,26 +49,48 @@ func setup(p_game: Game, p_kind: String, p_cell: Vector2i, p_team: int, p_tank :
 			timer = production_interval() * 0.7
 
 
-## Labs and airfields can build more than one thing.
+## What this lab or airfield may build under the mission's rules, in switching order.
+func _outputs() -> Array:
+	if team == Team.NEUTRAL:
+		return []
+	return game.lab_units(team) if kind == "lab" else game.planes(team)
+
+
+## Labs and airfields can build more than one thing, if the mission allows it.
 func can_switch() -> bool:
-	return kind == "lab" or kind == "airfield"
+	return (kind == "lab" or kind == "airfield") and _outputs().size() > 1
+
+
+func _next_output() -> String:
+	var options := _outputs()
+	return options[(options.find(tank_type if kind == "lab" else plane) + 1) % options.size()]
 
 
 ## Name of what this lab or airfield would build after switch_output().
 func next_output_name() -> String:
 	if kind == "lab":
-		var i := Defs.LAB_UNITS.find(tank_type)
-		return String(Defs.tank_stats(Defs.LAB_UNITS[(i + 1) % Defs.LAB_UNITS.size()], 1).name)
-	return String(Defs.AIRCRAFT[Defs.PLANES[(Defs.PLANES.find(plane) + 1) % Defs.PLANES.size()]].name)
+		return String(Defs.tank_stats(_next_output(), 1).name)
+	return String(Defs.AIRCRAFT[_next_output()].name)
 
 
 ## Move on to the next thing this lab or airfield builds. Work in progress is lost.
 func switch_output() -> void:
 	timer = 0.0
 	if kind == "lab":
-		tank_type = Defs.LAB_UNITS[(Defs.LAB_UNITS.find(tank_type) + 1) % Defs.LAB_UNITS.size()]
+		tank_type = _next_output()
 	else:
-		plane = Defs.PLANES[(Defs.PLANES.find(plane) + 1) % Defs.PLANES.size()]
+		plane = _next_output()
+
+
+## Whether this lab or airfield has something it's allowed to build, moving on to it if the current output
+## isn't: a captured building keeps what it was set to, which this side may not be able to use.
+func _has_output() -> bool:
+	var options := _outputs()
+	if options.is_empty():
+		return false
+	if not options.has(tank_type if kind == "lab" else plane):
+		switch_output()
+	return true
 
 
 func display_name() -> String:
@@ -160,7 +182,7 @@ func _process(delta: float) -> void:
 	var boosted := delta * game.production_speed(team)
 	match kind:
 		"hq":
-			if game.count_ufos_from(self) < Defs.HQ_UFO_CAP:
+			if game.allows_ufo(team) and game.count_ufos_from(self) < Defs.HQ_UFO_CAP:
 				timer += boosted
 			if timer >= Defs.HQ_UFO_INTERVAL:
 				timer = 0.0
@@ -176,15 +198,21 @@ func _process(delta: float) -> void:
 		"tech":
 			game.tech[team] = float(game.tech[team]) + Defs.TECH_RATE * delta
 		"lab":
+			if not _has_output():
+				return
 			if game.count_from(self) < Defs.LAB_CAP:
 				timer += boosted
 			if timer >= production_interval():
 				timer = 0.0
 				game.spawn_tank(self)
-				if game.ai_for(team) != null:
+				if game.ai_for(team) != null and can_switch():
 					switch_output()
 		"radar", "airfield":
+			if kind == "airfield" and not _has_output():
+				return
 			var k := "fighter" if kind == "radar" else plane
+			if kind == "radar" and not game.allows_air(team, k):
+				return
 			if int(game.air[team][k]) < int(Defs.AIRCRAFT[k].max):
 				timer += boosted
 			if timer >= production_interval():
@@ -193,7 +221,7 @@ func _process(delta: float) -> void:
 				(view as BuildingView).on_produced()
 				if team == Team.PLAYER:
 					game.hud.toast("%s ready  [%s]" % [String(Defs.AIRCRAFT[k].name), String(Defs.AIRCRAFT[k].key)], Team.color(team))
-				if kind == "airfield" and game.ai_for(team) != null:
+				if kind == "airfield" and game.ai_for(team) != null and can_switch():
 					switch_output()
 
 

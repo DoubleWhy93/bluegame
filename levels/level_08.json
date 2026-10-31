@@ -1,6 +1,6 @@
 {
  "name": "The Gauntlet",
- "objective": "Fight up the valley and capture the enemy HQ.",
+ "objective": "Fight up the valley and capture both enemy HQs: the forward command and the Citadel.",
  "briefing": [
   "The only road east runs up a narrow valley. The enemy has blocked it with three ridges of high ground, each pass held by turrets that get stronger the further you go.",
   "Halfway up, between the first and second lines, stands an abandoned Super Lab. Take it and Juggernauts will fight for you.",
@@ -13,12 +13,15 @@
  ],
  "enemy_has": [
   "Three turret lines on high ground",
-  "Tier-2 battle and flame factories, a radar"
+  "Tier-2 battle and flame factories, a radar",
+  "A forward HQ halfway up the valley, with its own UFO"
  ],
  "start_gold": {
   "player": 900,
   "enemy": 700
  },
+ "story": "Part 8 of 8. Everything we've captured, everything we've learned and everyone who's left is on this road. Take the forward command, break the lines, and finish it at the Citadel. There's nothing left to hold back, so nothing is.",
+ "outro": "The Citadel has fallen and Vane's flag is down. The wells of the Rust River belong to whoever comes to drink from them. For the first time in three years, the Convoy can stop.",
  "legend": {
   ".": "ground",
   "#": "rock",
@@ -341,6 +344,14 @@
    "cell": [
     262,
     63
+   ]
+  },
+  {
+   "type": "hq",
+   "team": "enemy",
+   "cell": [
+    250,
+    54
    ]
   }
  ],

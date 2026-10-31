@@ -7,18 +7,36 @@
   "Units on high ground get extra range and accuracy against anything below. Woods slow tanks down but make them harder to hit."
  ],
  "you_have": [
+  "2200 gold: the Convoy's whole war chest, enough for a real line of turrets",
   "2 bombers and 1 gunship in reserve",
   "2 tier-2 siege tanks",
   "A tier-2 battle factory and a power plant"
  ],
  "enemy_has": [
   "The fortified plateau: radar, tech center, mine and a bomber airfield",
-  "Two tier-2 factories",
+  "Three factories, a power plant and two more outlying buildings",
   "+20% income"
  ],
  "start_gold": {
-  "player": 700,
+  "player": 2200,
   "enemy": 500
+ },
+ "story": "Part 2 of 8. Everything the Convoy owns went into this push. The Directorate holds more ground and more factories than we do, but we have the money to dig in, and they have to come through our guns.",
+ "outro": "The plateau is ours. Among the wreckage we found shipping orders for a Super Lab, somewhere past the Black River. Whatever it's building, they want it badly enough to burn this whole front to protect it.",
+ "rules": {
+  "player": {
+   "turrets": [
+    "gun",
+    "aa",
+    "cannon",
+    "mortar"
+   ],
+   "aircraft": [
+    "fighter",
+    "bomber",
+    "gunship"
+   ]
+  }
  },
  "legend": {
   ".": "ground",
@@ -231,7 +249,7 @@
   },
   {
    "type": "mine",
-   "team": "neutral",
+   "team": "enemy",
    "cell": [
     132,
     102
@@ -256,7 +274,7 @@
   },
   {
    "type": "factory",
-   "team": "neutral",
+   "team": "enemy",
    "cell": [
     123,
     12
@@ -322,7 +340,7 @@
   },
   {
    "type": "tech",
-   "team": "neutral",
+   "team": "enemy",
    "cell": [
     86,
     24
@@ -330,7 +348,7 @@
   },
   {
    "type": "power",
-   "team": "neutral",
+   "team": "enemy",
    "cell": [
     86,
     96

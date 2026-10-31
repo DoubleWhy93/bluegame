@@ -1,14 +1,16 @@
 {
  "name": "Pincer",
- "objective": "Capture both enemy HQs, north and south.",
+ "objective": "Capture both enemy HQs, north and south. You lose only if both of your HQs fall.",
  "briefing": [
   "Two enemy columns are converging on us, one from each flank. Each has its own HQ and factory, and a gunship airfield sits between them in the east.",
   "A single army can't be in two places. Use rally points to send each factory's tanks to its own flank, and turrets to hold the side you're not attacking.",
   "The high ground at the north and south edges overlooks both approaches, with a tech center on each."
  ],
  "you_have": [
-  "Battle and flak factories, two mines, a power plant",
-  "2 fighter strikes"
+  "Two HQs (two UFOs): the main base and the relief column in the south",
+  "Battle, flak and siege factories, three mines, a power plant",
+  "2 fighter strikes",
+  "Airfields you capture can now build Dropships and Drone Swarms"
  ],
  "enemy_has": [
   "Two HQs (two UFOs), each with its own factory and mine",
@@ -19,6 +21,8 @@
   "player": 550,
   "enemy": 450
  },
+ "story": "Part 6 of 8. With the relief column in the field we finally have two headquarters, and Vane has split the army to match. Hit both flanks at once and neither of them can help the other. Lose one base and the other fights on.",
+ "outro": "Both columns are gone. Vane has burned everything on the way back toward the Citadel: every mine, every road, every well between here and the mountains.",
  "legend": {
   ".": "ground",
   "#": "rock",
@@ -398,7 +402,7 @@
   },
   {
    "type": "mine",
-   "team": "neutral",
+   "team": "player",
    "cell": [
     90,
     189
@@ -488,11 +492,28 @@
   },
   {
    "type": "tech",
-   "team": "neutral",
+   "team": "player",
    "cell": [
     45,
     198
    ]
+  },
+  {
+   "type": "hq",
+   "team": "player",
+   "cell": [
+    40,
+    186
+   ]
+  },
+  {
+   "type": "factory",
+   "team": "player",
+   "cell": [
+    52,
+    180
+   ],
+   "tank": "siege"
   }
  ],
  "air": {

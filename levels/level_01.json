@@ -17,6 +17,24 @@
   "player": 450,
   "enemy": 450
  },
+ "story": "Part 1 of 8. The Convoy has crossed the wastes for three years on salvaged tanks and stolen fuel. The Rust River is the first clean water in a thousand kilometres, and the Directorate's scouts got here the same morning we did.",
+ "outro": "Their outpost is ours and the wells are safe. But the HQ's files show this was only a survey party. Their main force is already dug in on the plateau to the east, and it isn't here for the water alone.",
+ "rules": {
+  "player": {
+   "turrets": [
+    "gun",
+    "aa"
+   ],
+   "aircraft": []
+  },
+  "enemy": {
+   "turrets": [
+    "gun",
+    "aa"
+   ],
+   "aircraft": []
+  }
+ },
  "legend": {
   ".": "ground",
   "#": "rock",
@@ -199,22 +217,6 @@
    ]
   },
   {
-   "type": "radar",
-   "team": "neutral",
-   "cell": [
-    44,
-    26
-   ]
-  },
-  {
-   "type": "radar",
-   "team": "neutral",
-   "cell": [
-    72,
-    42
-   ]
-  },
-  {
    "type": "tech",
    "team": "neutral",
    "cell": [
@@ -247,42 +249,6 @@
     36
    ],
    "tank": "flame"
-  },
-  {
-   "type": "factory",
-   "team": "neutral",
-   "cell": [
-    42,
-    8
-   ],
-   "tank": "siege"
-  },
-  {
-   "type": "factory",
-   "team": "neutral",
-   "cell": [
-    72,
-    59
-   ],
-   "tank": "siege"
-  },
-  {
-   "type": "factory",
-   "team": "neutral",
-   "cell": [
-    6,
-    54
-   ],
-   "tank": "flak"
-  },
-  {
-   "type": "factory",
-   "team": "neutral",
-   "cell": [
-    108,
-    12
-   ],
-   "tank": "flak"
   },
   {
    "type": "mine",

@@ -10,7 +10,9 @@
   "A tier-2 siege tank factory",
   "A power plant (faster production)",
   "2 bombers",
-  "60 tech"
+  "60 tech",
+  "1400 gold",
+  "Take the neutral airfield and set it to Dropships to land tanks inside the walls"
  ],
  "enemy_has": [
   "A Super Lab building Juggernauts",
@@ -19,8 +21,30 @@
   "150 tech"
  ],
  "start_gold": {
-  "player": 800,
+  "player": 1400,
   "enemy": 600
+ },
+ "story": "Part 4 of 8. Every Juggernaut out of that compound costs us a town. We can't match them, so we'll take the machine that makes them. Director Vane has staked the whole eastern command on this lab.",
+ "outro": "The lab is ours, and with it the Juggernaut plans. Vane has stopped pretending this is a border war. Every Directorate army in the east has turned around and is marching on us, and our relief is hours away.",
+ "rules": {
+  "player": {
+   "turrets": [
+    "gun",
+    "aa",
+    "cannon",
+    "mortar"
+   ],
+   "aircraft": [
+    "fighter",
+    "bomber",
+    "dropship"
+   ]
+  },
+  "enemy": {
+   "lab": [
+    "elite"
+   ]
+  }
  },
  "legend": {
   ".": "ground",
@@ -266,7 +290,7 @@
   },
   {
    "type": "radar",
-   "team": "neutral",
+   "team": "enemy",
    "cell": [
     81,
     75
@@ -308,7 +332,7 @@
   },
   {
    "type": "mine",
-   "team": "neutral",
+   "team": "enemy",
    "cell": [
     135,
     18

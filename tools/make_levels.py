@@ -232,9 +232,27 @@ class Level:
         for b in self.buildings:
             assert any(c in seen for c in self._foot(b, 1)), ("unreachable from player HQ", b)
 
+    def _building_at(self, cell):
+        return next(b for b in self.buildings if b["cell"] == list(cell))
+
+    def apply_campaign(self, name):
+        """Make the changes CAMPAIGN lists for this mission."""
+        c = CAMPAIGN[name]
+        for cell in c.get("remove", []):
+            self.buildings.remove(self._building_at(cell))
+        for cell, team in c.get("give", []):
+            self._building_at(cell)["team"] = team
+        for kind, team, x, y, extra in c.get("add", []):
+            bx, by = self._free_spot(x, y, SIZES[kind])
+            self.add(kind, team, bx, by, **extra)
+
     def write(self, name, meta):
+        self.apply_campaign(name)
         self.validate()
         level = dict(meta)
+        level.update(CAMPAIGN[name].get("meta", {}))
+        if "rules" in CAMPAIGN[name]:
+            level["rules"] = CAMPAIGN[name]["rules"]
         level["legend"] = {".": "ground", "#": "rock", "~": "water", "=": "bridge", "^": "high ground", "T": "woods"}
         level["map"] = ["".join(r) for r in self.g]
         level["buildings"] = self.buildings
@@ -243,6 +261,97 @@ class Level:
             f.write(json.dumps(level, indent=1, ensure_ascii=False) + "\n")
         print(name, f"{self.w}x{self.h}", len(self.buildings), "buildings")
         print("\n".join(level["map"]))
+
+
+# =========================================================================================== campaign
+
+# What each mission changes after its map is laid out. Buildings are named by cell, so the rendered maps
+# still fit: "give" hands a building to a side, "remove" takes it off the map, "add" places a new one at
+# the nearest free spot. "meta" overrides fields of the level file, and "rules" limits what each side may use.
+CAMPAIGN = {
+    "level_01": {
+        "remove": [[44, 26], [72, 42], [42, 8], [72, 59], [6, 54], [108, 12]],
+        "rules": {"player": {"turrets": ["gun", "aa"], "aircraft": []},
+                  "enemy": {"turrets": ["gun", "aa"], "aircraft": []}},
+        "meta": {
+            "story": "Part 1 of 8. The Convoy has crossed the wastes for three years on salvaged tanks and stolen fuel. The Rust River is the first clean water in a thousand kilometres, and the Directorate's scouts got here the same morning we did.",
+            "outro": "Their outpost is ours and the wells are safe. But the HQ's files show this was only a survey party. Their main force is already dug in on the plateau to the east, and it isn't here for the water alone.",
+        },
+    },
+    "level_02": {
+        "give": [([132, 102], "enemy"), ([86, 24], "enemy"), ([123, 12], "enemy"), ([86, 96], "enemy")],
+        "rules": {"player": {"turrets": ["gun", "aa", "cannon", "mortar"], "aircraft": ["fighter", "bomber", "gunship"]}},
+        "meta": {
+            "start_gold": {"player": 2200, "enemy": 500},
+            "you_have": ["2200 gold: the Convoy's whole war chest, enough for a real line of turrets",
+                         "2 bombers and 1 gunship in reserve", "2 tier-2 siege tanks", "A tier-2 battle factory and a power plant"],
+            "enemy_has": ["The fortified plateau: radar, tech center, mine and a bomber airfield",
+                          "Three factories, a power plant and two more outlying buildings", "+20% income"],
+            "story": "Part 2 of 8. Everything the Convoy owns went into this push. The Directorate holds more ground and more factories than we do, but we have the money to dig in, and they have to come through our guns.",
+            "outro": "The plateau is ours. Among the wreckage we found shipping orders for a Super Lab, somewhere past the Black River. Whatever it's building, they want it badly enough to burn this whole front to protect it.",
+        },
+    },
+    "level_03": {
+        "rules": {"player": {"ufo": False, "turrets": ["gun", "aa", "missile"], "aircraft": ["fighter", "bomber", "gunship"]},
+                  "enemy": {"ufo": False, "turrets": ["gun", "aa", "missile"], "aircraft": ["fighter", "bomber", "gunship"]}},
+        "meta": {
+            "story": "Part 3 of 8. The Black River runs thick with chemical waste, and something in the fumes scrambles UFO guidance. Neither side can fly them here. This one will be settled by pilots.",
+            "outro": "The river is crossed and their airfields are smoke. Our pilots brought back photographs of a walled compound and the first machine to walk out of it. The crews are calling it a Juggernaut.",
+        },
+    },
+    "level_04": {
+        "give": [([135, 18], "enemy"), ([81, 75], "enemy")],
+        "rules": {"player": {"turrets": ["gun", "aa", "cannon", "mortar"], "aircraft": ["fighter", "bomber", "dropship"]},
+                  "enemy": {"lab": ["elite"]}},
+        "meta": {
+            "start_gold": {"player": 1400, "enemy": 600},
+            "you_have": ["A tier-2 siege tank factory", "A power plant (faster production)", "2 bombers", "60 tech", "1400 gold",
+                         "Take the neutral airfield and set it to Dropships to land tanks inside the walls"],
+            "story": "Part 4 of 8. Every Juggernaut out of that compound costs us a town. We can't match them, so we'll take the machine that makes them. Director Vane has staked the whole eastern command on this lab.",
+            "outro": "The lab is ours, and with it the Juggernaut plans. Vane has stopped pretending this is a border war. Every Directorate army in the east has turned around and is marching on us, and our relief is hours away.",
+        },
+    },
+    "level_05": {
+        "rules": {"player": {"ufo": False, "aircraft": ["fighter", "bomber"]}},
+        "meta": {
+            "start_gold": {"player": 3500, "enemy": 900},
+            "you_have": ["A fortified high-ground canyon with 5 turrets", "Battle (tier 2) and flak factories, a power plant",
+                         "2 fighters and 2 bombers", "3500 gold: spend it on turrets"],
+            "story": "Part 5 of 8. Vane's jammers have taken our UFOs out of the sky, and they outnumber us in everything except money: the Convoy's last treasury is here, and every coin of it can become a turret. Hold the canyon until the relief column arrives.",
+            "outro": "Twelve minutes. The relief column came through the passes with the sun behind it, and Vane's army broke. For the first time in this war, the Convoy has two commands in the field.",
+        },
+    },
+    "level_06": {
+        "add": [("hq", "player", 40, 186, {}), ("factory", "player", 52, 180, {"tank": "siege"})],
+        "give": [([90, 189], "player"), ([45, 198], "player")],
+        "meta": {
+            "objective": "Capture both enemy HQs, north and south. You lose only if both of your HQs fall.",
+            "you_have": ["Two HQs (two UFOs): the main base and the relief column in the south",
+                         "Battle, flak and siege factories, three mines, a power plant", "2 fighter strikes",
+                         "Airfields you capture can now build Dropships and Drone Swarms"],
+            "story": "Part 6 of 8. With the relief column in the field we finally have two headquarters, and Vane has split the army to match. Hit both flanks at once and neither of them can help the other. Lose one base and the other fights on.",
+            "outro": "Both columns are gone. Vane has burned everything on the way back toward the Citadel: every mine, every road, every well between here and the mountains.",
+        },
+    },
+    "level_07": {
+        "remove": [[39, 6], [135, 108]],
+        "rules": {"player": {"ufo": False, "aircraft": [], "turrets": ["gun", "cannon"]},
+                  "enemy": {"ufo": False, "aircraft": [], "turrets": ["gun", "cannon"]}},
+        "meta": {
+            "story": "Part 7 of 8. Vane's retreat has left nothing behind. No fuel for aircraft, no parts for UFOs, no mines at home for either side. Two armies are out here with what they carried, and whoever reaches the open gold first gets to keep fighting.",
+            "outro": "Their rearguard is finished, and the road ahead is clear as far as the Gauntlet: one valley, three lines of guns, and the Citadel at the far end. Vane is waiting there with everything left.",
+        },
+    },
+    "level_08": {
+        "add": [("hq", "enemy", 250, 54, {})],
+        "meta": {
+            "objective": "Fight up the valley and capture both enemy HQs: the forward command and the Citadel.",
+            "enemy_has": ["Three turret lines on high ground", "Tier-2 battle and flame factories, a radar", "A forward HQ halfway up the valley, with its own UFO"],
+            "story": "Part 8 of 8. Everything we've captured, everything we've learned and everyone who's left is on this road. Take the forward command, break the lines, and finish it at the Citadel. There's nothing left to hold back, so nothing is.",
+            "outro": "The Citadel has fallen and Vane's flag is down. The wells of the Rust River belong to whoever comes to drink from them. For the first time in three years, the Convoy can stop.",
+        },
+    },
+}
 
 
 # =========================================================================================== missions

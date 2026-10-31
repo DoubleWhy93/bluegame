@@ -139,6 +139,9 @@ func _parse_args() -> void:
 ##   "units": [{"team", "type", "tier", "cell"}]                 tanks already on the field
 ##   "turrets": [{"team", "kind", "cell"}]                       defences already built
 ##   "ai": {"income": 1.5}                                       enemy income multiplier
+##   "rules": {"player": {...}, "enemy": {...}}                  what each side may use: lists "turrets",
+##                                                               "aircraft" and "lab", and "ufo": false.
+##                                                               Anything left out is allowed.
 func _apply_start() -> void:
 	var tech_start: Dictionary = level.get("start_tech", {})
 	for side: String in tech_start:
@@ -165,6 +168,32 @@ func _apply_start() -> void:
 		t.face(Vector3(1 if t.team == Team.PLAYER else -1, 0, 0))
 		units.append(t)
 	income_mult[Team.ENEMY] = float(level.get("ai", {}).get("income", 1.0))
+
+
+func allows_turret(t: int, kind: String) -> bool:
+	return _rules(t).get("turrets", Defs.TURRET_ORDER).has(kind)
+
+
+func allows_air(t: int, kind: String) -> bool:
+	return _rules(t).get("aircraft", Defs.AIRCRAFT_ORDER).has(kind)
+
+
+func allows_ufo(t: int) -> bool:
+	return bool(_rules(t).get("ufo", true))
+
+
+## What an airfield of this side can build, in switching order.
+func planes(t: int) -> Array:
+	return Defs.PLANES.filter(func(k: String) -> bool: return allows_air(t, k))
+
+
+## What a Super Lab of this side can build, in switching order.
+func lab_units(t: int) -> Array:
+	return Defs.LAB_UNITS.filter(func(k: String) -> bool: return _rules(t).get("lab", Defs.LAB_UNITS).has(k))
+
+
+func _rules(t: int) -> Dictionary:
+	return level.get("rules", {}).get("player" if t == Team.PLAYER else "enemy", {})
 
 
 func objective() -> Dictionary:
@@ -819,7 +848,7 @@ func buildable_cells(t: int) -> Array[Vector2i]:
 
 func place_turret(t: int, kind: String, c: Vector2i) -> bool:
 	var cost: int = Defs.TURRETS[kind].cost
-	if float(gold[t]) < cost or not can_build_at(t, c):
+	if float(gold[t]) < cost or not can_build_at(t, c) or not allows_turret(t, kind):
 		return false
 	gold[t] = float(gold[t]) - cost
 	var tr := Turret.new()
@@ -886,7 +915,7 @@ func call_strike(t: int, point: Vector3) -> bool:
 # --- Player input ----------------------------------------------------------
 
 func begin_build(kind: String) -> void:
-	if game_over:
+	if game_over or not allows_turret(Team.PLAYER, kind):
 		return
 	air_mode = ""
 	build_mode = kind
@@ -899,7 +928,7 @@ func begin_strike() -> void:
 
 
 func begin_air(kind: String) -> void:
-	if game_over:
+	if game_over or not allows_air(Team.PLAYER, kind):
 		return
 	var d: Dictionary = Defs.AIRCRAFT[kind]
 	if int(air[Team.PLAYER][kind]) <= 0:

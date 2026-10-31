@@ -19,6 +19,36 @@
   "player": 600,
   "enemy": 600
  },
+ "story": "Part 3 of 8. The Black River runs thick with chemical waste, and something in the fumes scrambles UFO guidance. Neither side can fly them here. This one will be settled by pilots.",
+ "outro": "The river is crossed and their airfields are smoke. Our pilots brought back photographs of a walled compound and the first machine to walk out of it. The crews are calling it a Juggernaut.",
+ "rules": {
+  "player": {
+   "ufo": false,
+   "turrets": [
+    "gun",
+    "aa",
+    "missile"
+   ],
+   "aircraft": [
+    "fighter",
+    "bomber",
+    "gunship"
+   ]
+  },
+  "enemy": {
+   "ufo": false,
+   "turrets": [
+    "gun",
+    "aa",
+    "missile"
+   ],
+   "aircraft": [
+    "fighter",
+    "bomber",
+    "gunship"
+   ]
+  }
+ },
  "legend": {
   ".": "ground",
   "#": "rock",

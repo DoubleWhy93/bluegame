@@ -17,6 +17,26 @@
   "player": 2000,
   "enemy": 2000
  },
+ "story": "Part 7 of 8. Vane's retreat has left nothing behind. No fuel for aircraft, no parts for UFOs, no mines at home for either side. Two armies are out here with what they carried, and whoever reaches the open gold first gets to keep fighting.",
+ "outro": "Their rearguard is finished, and the road ahead is clear as far as the Gauntlet: one valley, three lines of guns, and the Citadel at the far end. Vane is waiting there with everything left.",
+ "rules": {
+  "player": {
+   "ufo": false,
+   "aircraft": [],
+   "turrets": [
+    "gun",
+    "cannon"
+   ]
+  },
+  "enemy": {
+   "ufo": false,
+   "aircraft": [],
+   "turrets": [
+    "gun",
+    "cannon"
+   ]
+  }
+ },
  "legend": {
   ".": "ground",
   "#": "rock",
@@ -278,22 +298,6 @@
    "cell": [
     96,
     87
-   ]
-  },
-  {
-   "type": "radar",
-   "team": "neutral",
-   "cell": [
-    39,
-    6
-   ]
-  },
-  {
-   "type": "radar",
-   "team": "neutral",
-   "cell": [
-    135,
-    108
    ]
   },
   {

@@ -156,6 +156,11 @@ func _think_turrets() -> void:
 		kind = "mortar"
 	elif g >= 250.0 and randf() < 0.3:
 		kind = "flame"
+	if not game.allows_turret(team, kind):
+		var options: Array = Defs.TURRET_ORDER.filter(func(k: String) -> bool: return game.allows_turret(team, k))
+		if options.is_empty():
+			return
+		kind = options[0]
 	game.place_turret(team, kind, best_cell)
 
 

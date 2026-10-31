@@ -10,7 +10,7 @@
   "A fortified high-ground canyon with 5 turrets",
   "Battle (tier 2) and flak factories, a power plant",
   "2 fighters and 2 bombers",
-  "1500 gold"
+  "3500 gold: spend it on turrets"
  ],
  "enemy_has": [
   "2 HQs (two UFOs)",
@@ -19,8 +19,19 @@
   "+60% income"
  ],
  "start_gold": {
-  "player": 1500,
+  "player": 3500,
   "enemy": 900
+ },
+ "story": "Part 5 of 8. Vane's jammers have taken our UFOs out of the sky, and they outnumber us in everything except money: the Convoy's last treasury is here, and every coin of it can become a turret. Hold the canyon until the relief column arrives.",
+ "outro": "Twelve minutes. The relief column came through the passes with the sun behind it, and Vane's army broke. For the first time in this war, the Convoy has two commands in the field.",
+ "rules": {
+  "player": {
+   "ufo": false,
+   "aircraft": [
+    "fighter",
+    "bomber"
+   ]
+  }
  },
  "legend": {
   ".": "ground",
