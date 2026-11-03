@@ -12,6 +12,7 @@ var _pulse := 0.0
 
 
 func _ready() -> void:
+	Sfx.at("jet", point)
 	var color := Team.color(team)
 	var r: float = Defs.STRIKE.radius
 	var delay: float = Defs.STRIKE.delay

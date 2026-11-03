@@ -110,7 +110,7 @@ func _find_structure() -> Entity:
 
 
 func _valid(u: Variant) -> bool:
-	if not is_instance_valid(u) or not u.is_alive():
+	if not is_instance_valid(u) or not u.is_alive() or not Team.hostile(team, u.team):
 		return false
 	var d: float = u.flat_distance_to(global_position)
 	return d >= min_range and d <= attack_range

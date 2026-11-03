@@ -3,6 +3,12 @@ extends Node
 ## Computer commander for one team.
 ## Tank control is deliberately simple: new tanks walk to a goal building and fight whatever they meet.
 ## The thinking goes into turret placement, UFO waves, fighter strikes and tech upgrades.
+## The level's "ai" entry sets its doctrine, which decides where tanks go:
+##   expand  grab whatever is nearest and worth having (the default)
+##   rush    straight for the opponent's HQs, ignoring neutral buildings
+##   raid    after mines and power plants, the opponent's first
+##   waves   hold tanks at the front until "wave" of them have gathered, then send them together
+## "focus" lists building ids the tanks go for ahead of everything else while the team doesn't own them.
 
 var game: Game
 var team := Team.ENEMY
@@ -11,6 +17,20 @@ var _strike_timer := 6.0
 var _ufo_timer := 1.0
 var _ufo_wait := 0.0
 var _tech_timer := 5.0
+var _wave_timer := 3.0
+var _wave_wait := 0.0
+var doctrine := "expand"
+var wave := 6
+var focus: Array = []
+
+
+func _ready() -> void:
+	# The autoplay stand-in for the player keeps the default doctrine.
+	if team == Team.ENEMY:
+		var cfg: Dictionary = game.level.get("ai", {})
+		doctrine = String(cfg.get("doctrine", doctrine))
+		wave = int(cfg.get("wave", wave))
+		focus = cfg.get("focus", focus)
 
 
 func opponent() -> int:
@@ -30,6 +50,12 @@ func _process(delta: float) -> void:
 	if _tech_timer <= 0.0:
 		_tech_timer = 4.0
 		_think_tech()
+	if doctrine == "waves":
+		_wave_wait += delta
+		_wave_timer -= delta
+		if _wave_timer <= 0.0:
+			_wave_timer = 3.0
+			_think_waves()
 	_ufo_wait += delta
 	_ufo_timer -= delta
 	if _ufo_timer <= 0.0:
@@ -59,23 +85,78 @@ func _think_tech() -> void:
 
 ## Send a tank to the nearest building worth taking. Economy buildings and weakened buildings are preferred.
 func assign_tank(t: Tank) -> void:
+	if doctrine == "waves" and not t.has_meta("sent"):
+		var m := _muster()
+		if t.flat_distance_to(m) > 10.0:
+			t.move_to(m)
+		return
+	var best := _target_from(t.global_position)
+	if best != null:
+		t.attack(best)
+
+
+## Waves gather beside the team's building nearest the opponent.
+func _muster() -> Vector3:
+	var front := game.team_hq_position(opponent())
+	var best: Building = null
+	var best_d := INF
+	for b in game.buildings:
+		if b.team == team and b.flat_distance_to(front) < best_d:
+			best_d = b.flat_distance_to(front)
+			best = b
+	if best == null:
+		return front
+	var p := best.global_position + (front - best.global_position).normalized() * 9.0
+	return Defs.cell_to_world(game.nearest_free_cell(Defs.world_to_cell(p)))
+
+
+## Launch once enough tanks have gathered, or whatever is there after a long wait.
+func _think_waves() -> void:
+	var gathered: Array[Tank] = []
+	for u in game.units:
+		if u.team == team and u is Tank and not u.has_meta("sent"):
+			gathered.append(u as Tank)
+	if gathered.size() < wave and (_wave_wait < 120.0 or gathered.size() < 2):
+		return
+	_wave_wait = 0.0
+	var tgt := _target_from(_muster())
+	for t in gathered:
+		t.set_meta("sent", true)
+		if tgt != null:
+			t.attack(tgt)
+
+
+func _target_from(p: Vector3) -> Building:
 	var best: Building = null
 	var best_s := INF
 	for b in game.buildings:
 		if b.team == team:
 			continue
-		var s := b.flat_distance_to(t.global_position)
+		var s := b.flat_distance_to(p)
 		# Prize buildings: closer counts for more the more valuable the building.
 		s *= float({"mine": 0.7, "factory": 0.7, "lab": 0.6, "power": 0.75, "airfield": 0.8, "tech": 0.8}.get(b.kind, 1.0))
 		if b.team == Team.NEUTRAL:
 			s *= 0.85
 		if b.hp < b.max_hp * 0.5:
 			s *= 0.7
+		s *= _bias(b)
 		if s < best_s:
 			best_s = s
 			best = b
-	if best != null:
-		t.attack(best)
+	return best
+
+
+## How this doctrine shifts a building's appeal; lower is more attractive.
+func _bias(b: Building) -> float:
+	if focus.has(b.id):
+		return 0.15
+	match doctrine:
+		"rush":
+			return 0.25 if b.kind == "hq" else (2.5 if b.team == Team.NEUTRAL else 1.0)
+		"raid":
+			var prize := b.kind == "mine" or b.kind == "power"
+			return (0.4 if prize else 1.8) * (1.0 if b.team == Team.NEUTRAL else 0.7)
+	return 1.0
 
 
 ## UFOs waiting at home launch together once every healthy UFO is ready (or after a short wait),
@@ -202,6 +283,13 @@ func _think_strike() -> void:
 		if v > best_v:
 			best_v = v
 			best = c
+	# Bombers don't survive a heavily defended target; fighters and drones can't be stopped.
+	if kind == "bomber" and game.aa_threat(best, team) >= 3:
+		for k: String in ["drone", "fighter"]:
+			if kind == "bomber" and int(game.air[team][k]) > 0:
+				kind = k
+		if kind == "bomber":
+			return
 	if best_v >= 3.0:
 		game.call_air(team, kind, best)
 

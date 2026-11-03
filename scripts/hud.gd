@@ -21,6 +21,10 @@ var _ufo_button: Button
 var _ufo_label: Label
 var _tech_label: Label
 var _factory_panel: PanelContainer
+var _info_panel: PanelContainer
+var _info_title: Label
+var _info_owner: Label
+var _info_desc: Label
 var _factory_title: Label
 var _factory_info: Label
 var _type_buttons := {}
@@ -95,10 +99,23 @@ func _ready() -> void:
 
 	column.add_child(_spacer(false))
 
-	# Factory panel, shown above the command bar while one of your factories is selected.
+	# Factory panel, shown above the command bar while one of your factories is selected. Any other
+	# building shows the info panel in the same place.
 	var factory_row := CenterContainer.new()
 	factory_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(factory_row)
+	_info_panel = _panel()
+	_info_panel.visible = false
+	factory_row.add_child(_info_panel)
+	var itext := VBoxContainer.new()
+	itext.add_theme_constant_override("separation", 0)
+	_info_panel.add_child(itext)
+	_info_title = _label("", 15, ACCENT)
+	itext.add_child(_info_title)
+	_info_owner = _label("", 12, Color.WHITE)
+	itext.add_child(_info_owner)
+	_info_desc = _label("", 12, Color(0.75, 0.78, 0.8))
+	itext.add_child(_info_desc)
 	_factory_panel = _panel()
 	_factory_panel.visible = false
 	factory_row.add_child(_factory_panel)
@@ -284,10 +301,26 @@ func switch_selected() -> void:
 		sb.switch_output()
 
 
+## What a building is and who holds it, for anything but your own factories.
+func _update_info_panel(b: Building) -> void:
+	_info_title.text = b.display_name()
+	var side: String = {Team.PLAYER: "Yours", Team.ENEMY: "Enemy", Team.NEUTRAL: "Unoccupied"}[b.team]
+	var details := "%s  ·  HP %d / %d" % [side, int(b.hp), int(b.max_hp)]
+	if b.kind == "factory":
+		details += "  ·  Tier %d" % b.tier
+	_info_owner.text = details
+	_info_owner.add_theme_color_override("font_color", Color.WHITE if b.team == Team.NEUTRAL else Team.color(b.team).lightened(0.35))
+	var how := "" if b.team == Team.PLAYER else "  At 0 HP it goes to whoever dealt the most damage."
+	_info_desc.text = String(Defs.BUILDINGS[b.kind].desc) + how
+
+
 func _update_factory_panel() -> void:
 	var f := game.selected_building
 	var show := f != null and f.kind == "factory" and f.team == Team.PLAYER
 	_factory_panel.visible = show
+	_info_panel.visible = f != null and not show and game.selection.is_empty()
+	if _info_panel.visible:
+		_update_info_panel(f)
 	if not show:
 		_shown_factory = null
 		return
@@ -333,6 +366,7 @@ func set_hint(text: String) -> void:
 
 
 func show_end(victory: bool) -> void:
+	Sfx.ui("victory" if victory else "defeat")
 	if victory:
 		Progress.mark_cleared(Game.level_name)
 	_end_story.text = String(game.level.get("outro", "")) if victory else ""
@@ -499,6 +533,7 @@ func _button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(Sfx.ui.bind("click"))
 	b.custom_minimum_size = Vector2(140, 58)
 	b.add_theme_font_size_override("font_size", 15)
 	var states := {

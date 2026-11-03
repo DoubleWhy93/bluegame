@@ -2,13 +2,15 @@ class_name Tank
 extends Unit
 ## Ground unit produced by factories. Follows grid paths and can fire on the move (except siege tanks).
 ##
-## Every tank has a type (Defs.TANKS: battle, flame, siege, flak) and a tier (1-3) set by the factory
+## Every tank has a type (Defs.TANKS: battle, flame, siege, flak, arc) and a tier (1-3) set by the factory
 ## that built it. The turret has to traverse onto a target before firing. Battle tank shells fly and can
 ## miss, and hits roll penetration against front, side or rear armour depending on where the shot came
 ## from. Badly damaged tanks lose engine power; destroyed ones leave a burning wreck.
 
 ## How far the gun kicks back when it fires (metres), per weapon.
-const RECOIL := {"shell": 0.14, "artillery": 0.32, "flak": 0.05, "flame": 0.0}
+const RECOIL := {"shell": 0.14, "artillery": 0.32, "flak": 0.05, "flame": 0.0, "arc": 0.0}
+## Overload (arc tier 3): how long, in seconds, everything a bolt hits holds its fire.
+const OVERLOAD_STUN := 1.2 / Defs.PACE
 
 var kind := "battle"
 ## The factory or lab that built this tank.
@@ -20,6 +22,9 @@ var pen := 100.0
 var min_range := 0.0
 var splash := 0.0
 var cone := 30.0
+var arc_jumps := 0
+var jump_range := 0.0
+var jump_factor := 1.0
 var deploy_time := 0.0
 var ground_factor := 1.0
 var unit_factor := 1.0
@@ -50,6 +55,9 @@ func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
 	min_range = float(d.get("min_range", 0.0))
 	splash = float(d.get("splash", 0.0))
 	cone = float(d.get("cone", 30.0))
+	arc_jumps = int(d.get("jumps", 0))
+	jump_range = float(d.get("jump_range", 0.0))
+	jump_factor = float(d.get("jump_factor", 1.0))
 	deploy_time = float(d.get("deploy", 0.0))
 	ground_factor = float(d.get("ground_factor", 1.0))
 	unit_factor = float(d.get("unit_factor", 1.0))
@@ -72,6 +80,8 @@ func setup(p_game: Game, p_team: int, p_kind := "battle", p_tier := 1) -> void:
 		attack_range += 1.5
 	if kind == "flak" and tier >= 2:
 		attack_range += 2.5
+	if kind == "arc" and tier >= 2:
+		arc_jumps += 2
 	radius = 0.6 + 0.08 * tier
 	bar_height = 1.7 + 0.15 * tier
 	explosion_size = 1.4 + 0.2 * tier
@@ -107,6 +117,10 @@ func target_priority(e: Entity) -> float:
 			if e.is_air:
 				return INF
 			return 0.0 if e is Unit else (0.5 if e is Turret else 6.0)
+		"arc":
+			if e.is_air:
+				return INF
+			return 0.0 if e is Unit else (0.5 if e is Turret else 8.0)
 	if e.is_air:
 		return INF
 	if e is Unit:
@@ -249,6 +263,8 @@ func _process(delta: float) -> void:
 func _ready_to_fire(target: Entity) -> bool:
 	if weapon == "artillery" and (_move_order or _still < deploy_time):
 		return false
+	if weapon == "arc":
+		return true  # the coil throws lightning in any direction
 	var t := target.aim_point() - global_position
 	var tolerance := 15.0 if weapon == "flame" or weapon == "flak" or target.is_air else 4.0
 	return absf(angle_difference(turret_yaw, atan2(-t.x, -t.z))) < deg_to_rad(tolerance)
@@ -266,6 +282,8 @@ func _fire(target: Entity) -> void:
 			_fire_artillery(target)
 		"flak":
 			_fire_flak(target)
+		"arc":
+			_fire_arc(target)
 		_:
 			_fire_shell(target)
 	(view as TankView).on_fired(RECOIL.get(weapon, 0.1))
@@ -280,6 +298,27 @@ func _fire_flame() -> void:
 	_flame_shots += 1
 	if tier >= 2 and _flame_shots % 3 == 0:
 		Napalm.spawn(game, team, global_position + forward * attack_range * 0.8, damage * 0.6)
+
+
+## A bolt to the target that jumps on to the nearest enemy units and turrets, weaker each time. Ignores armour.
+func _fire_arc(target: Entity) -> void:
+	var from := muzzle_position()
+	var hit: Array[Entity] = []
+	var next := target
+	var amount := damage
+	for i in arc_jumps + 1:
+		var to := next.aim_point()
+		var at := next.global_position
+		Fx.arc_bolt(from, to, i == 0)
+		hit.append(next)
+		next.take_damage(amount, team)
+		if tier >= 3 and (next is Unit or next is Turret):
+			next.cooldown = maxf(next.cooldown, OVERLOAD_STUN)
+		next = game.chain_target(team, at, jump_range, hit)
+		if next == null:
+			return
+		from = to
+		amount *= jump_factor
 
 
 ## Lobs a shell at the target's position; it scatters more at long range and splashes on landing.

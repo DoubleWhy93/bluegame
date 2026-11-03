@@ -43,6 +43,7 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred("res://scenes/menu.tscn")
 		return
 	Progress.apply_display()
+	Sfx.ambient()
 	_build_stage()
 	_build_shade()
 	_build_menu()
@@ -225,6 +226,13 @@ func _settings_page() -> VBoxContainer:
 		Progress.set_fullscreen(not Progress.fullscreen())
 		screen.text = "Fullscreen: " + ("On" if Progress.fullscreen() else "Off"))
 	box.add_child(screen)
+	var sound := _item("Sound: %d%%" % roundi(Progress.volume() * 100.0))
+	sound.pressed.connect(func() -> void:
+		# Steps down a quarter at a time, then from silent back to full.
+		var v := Progress.volume() - 0.25
+		Progress.set_volume(1.0 if v < 0.0 else v)
+		sound.text = "Sound: %d%%" % roundi(Progress.volume() * 100.0))
+	box.add_child(sound)
 	var wipe := _item("Reset campaign progress")
 	wipe.disabled = not Progress.any_cleared()
 	wipe.pressed.connect(func() -> void:
@@ -296,6 +304,7 @@ func _label(text: String, size: int, color: Color) -> Label:
 func _item(text: String, note := "") -> Button:
 	var b := Button.new()
 	b.text = text if note == "" else "%s   -   %s" % [text, note]
+	b.pressed.connect(Sfx.ui.bind("click"))
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = Vector2(520, 54)
 	b.add_theme_font_size_override("font_size", 25)

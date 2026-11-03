@@ -62,10 +62,13 @@ var _quit_at := 900.0
 var _zoom := -1.0
 var _look: Variant = null
 var _select_factory := false
-var _start_tier := 1
+var _start_tier := 0
+## Scripted arrivals still to come (see _apply_start).
+var _events: Array = []
 
 
 func _ready() -> void:
+	Sfx.ambient()
 	_parse_args()
 	level = _load_level("res://levels/%s.json" % level_name)
 	world = Node3D.new()
@@ -77,9 +80,10 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(self, level_name)
 	_spawn_buildings()
-	for b in buildings:
-		if b.kind == "factory":
-			b.tier = _start_tier
+	if _start_tier > 0:
+		for b in buildings:
+			if b.kind == "factory":
+				b.tier = _start_tier
 	gold[Team.PLAYER] = float(level.start_gold.player)
 	gold[Team.ENEMY] = float(level.start_gold.enemy)
 	_apply_start()
@@ -138,7 +142,11 @@ func _parse_args() -> void:
 ##   "air": {"player": {"bomber": 2, ...}, "enemy": {...}}      aircraft already in reserve
 ##   "units": [{"team", "type", "tier", "cell"}]                 tanks already on the field
 ##   "turrets": [{"team", "kind", "cell"}]                       defences already built
-##   "ai": {"income": 1.5}                                       enemy income multiplier
+##   "ai": {"income": 1.5, "doctrine": "...", "wave": 6,         enemy income multiplier and how it fights:
+##          "focus": ["id"]}                                     see CommanderAI
+##   "events": [{"at": s, "repeat": s, "until": s, "grow": n,    tanks arriving at a cell, once or on a timer
+##               "on_capture": "id", "team", "cell", "say",      ("grow" adds tanks to each repeat), or when the
+##               "units": [{"type", "tier", "n"}]}]              player captures the building with that id
 ##   "rules": {"player": {...}, "enemy": {...}}                  what each side may use: lists "turrets",
 ##                                                               "aircraft" and "lab", and "ufo": false.
 ##                                                               Anything left out is allowed.
@@ -160,14 +168,50 @@ func _apply_start() -> void:
 		astar.set_point_solid(tr.cell, true)
 	for entry: Dictionary in level.get("units", []):
 		var c: Array = entry.cell
-		var t := Tank.new()
-		t.setup(self, Team.from_string(String(entry.team)), String(entry.type), int(entry.get("tier", 1)))
-		world.add_child(t)
-		t.global_position = Defs.cell_to_world(nearest_free_cell(Vector2i(int(c[0]), int(c[1]))))
-		t.global_position.y = height_at(t.global_position)
-		t.face(Vector3(1 if t.team == Team.PLAYER else -1, 0, 0))
-		units.append(t)
+		_add_tank(Team.from_string(String(entry.team)), String(entry.type), int(entry.get("tier", 1)), Vector2i(int(c[0]), int(c[1])))
 	income_mult[Team.ENEMY] = float(level.get("ai", {}).get("income", 1.0))
+	_events = level.get("events", []).duplicate(true)
+
+
+func _add_tank(t: int, kind: String, tier: int, c: Vector2i) -> Tank:
+	var tk := Tank.new()
+	tk.setup(self, t, kind, tier)
+	world.add_child(tk)
+	tk.global_position = Defs.cell_to_world(nearest_free_cell(c))
+	tk.global_position.y = height_at(tk.global_position)
+	tk.face(team_hq_position(Team.ENEMY if t == Team.PLAYER else Team.PLAYER) - tk.global_position)
+	units.append(tk)
+	return tk
+
+
+## Timed arrivals. An event with "repeat" comes back, "grow" tanks stronger, until "until".
+func _run_events() -> void:
+	for e: Dictionary in _events.duplicate():
+		if not e.has("at") or time < float(e.at):
+			continue
+		_fire_event(e)
+		e.fired = int(e.get("fired", 0)) + 1
+		e.at = float(e.at) + float(e.get("repeat", 0.0))
+		if not e.has("repeat") or float(e.at) > float(e.get("until", INF)):
+			_events.erase(e)
+
+
+func _fire_event(e: Dictionary) -> void:
+	var t := Team.from_string(String(e.team))
+	var c: Array = e.cell
+	var extra := int(e.get("fired", 0)) * int(e.get("grow", 0))
+	var specs: Array = e.units
+	var cells := formation_cells(Vector2i(int(c[0]), int(c[1])), specs.reduce(func(n: int, u: Dictionary) -> int: return n + int(u.n) + extra, 0))
+	var i := 0
+	for u: Dictionary in specs:
+		for _k in int(u.n) + extra:
+			var tk := _add_tank(t, String(u.type), int(u.get("tier", 1)), cells[i])
+			i += 1
+			if ai_for(t) != null:
+				ai_for(t).assign_tank(tk)
+	if e.has("say"):
+		hud.toast(String(e.say), Team.color(t))
+		Sfx.ui("alert")
 
 
 func allows_turret(t: int, kind: String) -> bool:
@@ -228,6 +272,8 @@ func _process(delta: float) -> void:
 		if _marker_timer <= 0.0:
 			_refresh_markers()
 	_update_ghost()
+	_update_cursor()
+	_run_events()
 	if String(objective().get("type", "")) == "survive":
 		_check_end()
 	if autoplay:
@@ -571,11 +617,16 @@ func on_entity_destroyed(e: Entity) -> void:
 func on_building_captured(b: Building, old_team: int) -> void:
 	if b.team == Team.PLAYER:
 		hud.toast("%s captured" % b.display_name(), Team.color(Team.PLAYER))
+		Sfx.ui("capture")
 	elif old_team == Team.PLAYER:
 		hud.toast("%s lost!" % b.display_name(), Team.color(Team.ENEMY))
-	if b == selected_building and b.team != Team.PLAYER:
-		selected_building = null
+		Sfx.ui("alert")
 	if b.id != "":
+		if b.team == Team.PLAYER:
+			for e: Dictionary in _events.duplicate():
+				if String(e.get("on_capture", "")) == b.id:
+					_fire_event(e)
+					_events.erase(e)
 		_check_end()
 	if b.kind == "hq":
 		# The HQ's UFO is tied to it and goes down with it.
@@ -765,6 +816,21 @@ func ufo_strategic_target(t: int, from: Vector3) -> Entity:
 ## `unit_mult` scales the damage to units (tanks, aircraft) only, e.g. artillery built for structures.
 ## Burns every hostile ground entity in a cone from `from` along `forward`. Ignores armour. Buildings in
 ## range always burn: they're too big to miss.
+## The nearest hostile ground unit or turret within `rng` of `from`, leaving out `skip`, for lightning to jump to.
+func chain_target(t: int, from: Vector3, rng: float, skip: Array[Entity]) -> Entity:
+	var best: Entity = null
+	var best_d := rng
+	for list: Array in [units, turrets]:
+		for e: Entity in list:
+			if not is_instance_valid(e) or not e.is_alive() or e.is_air or not Team.hostile(t, e.team) or skip.has(e):
+				continue
+			var d := e.flat_distance_to(from)
+			if d <= best_d:
+				best_d = d
+				best = e
+	return best
+
+
 func burn_cone(t: int, from: Vector3, forward: Vector3, rng: float, cone: float, amount: float) -> void:
 	for list: Array in [units, turrets, buildings]:
 		for e: Entity in list.duplicate():
@@ -857,7 +923,15 @@ func place_turret(t: int, kind: String, c: Vector2i) -> bool:
 	turrets.append(tr)
 	astar.set_point_solid(c, true)
 	Fx.ring(world, tr.global_position + Vector3.UP * 0.1, Team.color(t), 1.6)
+	if t == Team.PLAYER:
+		Sfx.ui("build")
 	return true
+
+
+func bomb_landed(t: int, p: Vector3) -> void:
+	var d: Dictionary = Defs.AIRCRAFT.bomber
+	damage_area(t, p, float(d.radius), float(d.damage))
+	Fx.heavy_impact(world, p, 2.4)
 
 
 ## Set down a tank from the air, as near to `c` as there's room.
@@ -888,10 +962,9 @@ func call_air(t: int, kind: String, point: Vector3) -> bool:
 			world.add_child(s)
 		"bomber":
 			var b := BomberRun.new()
-			b.game = self
-			b.team = t
-			b.point = point
+			b.setup_gunship(self, t, point, "bomber")
 			world.add_child(b)
+			units.append(b)
 		"drone":
 			var d := DroneSwarm.new()
 			d.game = self
@@ -904,6 +977,7 @@ func call_air(t: int, kind: String, point: Vector3) -> bool:
 			world.add_child(g)
 			var side := -1.0 if t == Team.PLAYER else 1.0
 			g.global_position = point + Vector3(side * 45.0, 4.5, randf_range(-6.0, 6.0))
+			Sfx.at("rotor", point)
 			units.append(g)
 	return true
 
@@ -966,6 +1040,17 @@ func _update_ghost() -> void:
 	var c := Defs.world_to_cell(ground_point(get_viewport().get_mouse_position()))
 	var ok := can_build_at(Team.PLAYER, c) and float(gold[Team.PLAYER]) >= int(Defs.TURRETS[build_mode].cost)
 	view.set_ghost(c, ok)
+
+
+## Crosshair over anything the selected units would attack.
+func _update_cursor() -> void:
+	var aiming := not selection.is_empty() and build_mode == "" and air_mode == "" \
+		and entity_at_screen(get_viewport().get_mouse_position(), Team.PLAYER) != null
+	Input.set_default_cursor_shape(Input.CURSOR_CROSS if aiming else Input.CURSOR_ARROW)
+
+
+func _exit_tree() -> void:
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1057,19 +1142,41 @@ func entity_at_screen(mpos: Vector2, hostile_to := -99) -> Entity:
 				best = e
 	if best != null:
 		return best
-	var gp := ground_point(mpos)
+	return building_at_screen(mpos, hostile_to)
+
+
+## The building drawn under the cursor, walls and roof included; the front one where two overlap.
+## With `hostile_to` set, only buildings hostile to that team count.
+func building_at_screen(mpos: Vector2, hostile_to := -99) -> Building:
+	var best: Building = null
+	var best_y := -INF
 	for b in buildings:
-		if b.flat_distance_to(gp) <= 0.2 and (hostile_to == -99 or Team.hostile(hostile_to, b.team)):
-			return b
-	return null
+		if hostile_to != -99 and not Team.hostile(hostile_to, b.team):
+			continue
+		var r := b.footprint_rect()
+		var top := float(Defs.BUILDINGS[b.kind].height)
+		var outline := PackedVector2Array()
+		for corner: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+			var base := Vector3(corner.x, b.global_position.y, corner.y)
+			outline.append(view.to_viewport(base))
+			outline.append(view.to_viewport(base + Vector3.UP * top))
+		if not Geometry2D.is_point_in_polygon(mpos, Geometry2D.convex_hull(outline)):
+			continue
+		var y := view.to_viewport(b.global_position).y
+		if y > best_y:
+			best_y = y
+			best = b
+	return best
 
 
 func _try_place_at(mpos: Vector2) -> void:
 	var c := Defs.world_to_cell(ground_point(mpos))
 	if not can_build_at(Team.PLAYER, c):
 		hud.toast("Turrets must touch one of your buildings or turrets, on open ground.", Color(1, 0.8, 0.5))
+		Sfx.ui("denied")
 	elif not place_turret(Team.PLAYER, build_mode, c):
 		hud.toast("Not enough gold.", Color(1, 0.5, 0.4))
+		Sfx.ui("denied")
 	elif Input.is_key_pressed(KEY_SHIFT):
 		_refresh_markers()
 	else:
@@ -1142,12 +1249,10 @@ func _finish_selection(mpos: Vector2, additive: bool) -> void:
 			_select(best)
 			selected_building = null
 		elif not additive:
-			# No unit there: pick the player's building under the cursor, if any.
-			selected_building = null
-			var gp := ground_point(mpos)
-			for b in buildings:
-				if b.team == Team.PLAYER and b.flat_distance_to(gp) <= 0.1:
-					selected_building = b
+			# No unit there: pick the building under the cursor, whoever owns it, to show its info.
+			selected_building = building_at_screen(mpos)
+			if selected_building != null:
+				Sfx.ui("click")
 		return
 	for u in units:
 		if u.team == Team.PLAYER and rect.has_point(view.to_viewport(u.aim_point())):
@@ -1160,6 +1265,7 @@ func _issue_order(mpos: Vector2) -> void:
 	if selection.is_empty():
 		if selected_building != null and selected_building.kind == "factory" and selected_building.team == Team.PLAYER:
 			set_rally(selected_building, ground_point(mpos))
+			Sfx.ui("ack")
 		return
 	var target := entity_at_screen(mpos, Team.PLAYER)
 	if target != null:
@@ -1168,7 +1274,11 @@ func _issue_order(mpos: Vector2) -> void:
 				u.attack(target)
 			else:
 				u.move_to(target.global_position)
-		Fx.ring(world, target.global_position + Vector3.UP * 0.15, Color(1.0, 0.35, 0.3), 1.5)
+		var size := 1.5
+		if target is Building:
+			size = (target as Building).size.x * Defs.TILE * 0.7
+		Fx.ring(world, target.global_position + Vector3.UP * 0.15, Color(1.0, 0.35, 0.3), size)
+		Sfx.ui("ack_attack")
 		return
 	var point := ground_point(mpos)
 	var tanks := selection.filter(func(u: Unit) -> bool: return not u.is_air)
@@ -1182,3 +1292,4 @@ func _issue_order(mpos: Vector2) -> void:
 			u.move_to(point + Vector3(cos(a), 0.0, sin(a)) * (2.2 if air_i > 0 else 0.0))
 			air_i += 1
 	Fx.ring(world, point + Vector3.UP * 0.1, Color(0.45, 1.0, 0.6), 1.2)
+	Sfx.ui("ack")

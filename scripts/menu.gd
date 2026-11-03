@@ -204,6 +204,7 @@ func _button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(Sfx.ui.bind("click"))
 	b.custom_minimum_size = Vector2(0, 46)
 	b.add_theme_font_size_override("font_size", 17)
 	for state: String in ["normal", "hover", "pressed"]:

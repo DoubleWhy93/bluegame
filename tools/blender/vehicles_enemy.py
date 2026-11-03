@@ -4,7 +4,7 @@ team stripes, bull bars, sensor masts), pushed apart so each type and tier reads
 Run:  blender -b --python tools/blender/vehicles_enemy.py -- <out_dir> [names...]
       e.g. blender -b --python tools/blender/vehicles_enemy.py -- assets/blender/vehicles enemy_siege_t3
 
-Writes <out_dir>/enemy_<type>_t<tier>.glb for type in battle / flame / siege / flak and tier 1..3, built
+Writes <out_dir>/enemy_<type>_t<tier>.glb for type in battle / flame / siege / flak / arc and tier 1..3, built
 like tank_warden.py: "Hull" (origin on the ground at the footprint centre, facing +Y), "Turret" (origin =
 rotation pivot) with child "Barrel" and its child empty "Muzzle" at the weapon tip, placeholder material
 names that sprites.py weathers. Hull paint differs per type and is passed to sprites.py (see PAINT); prints
@@ -32,13 +32,13 @@ import common as c  # noqa: E402
 
 args = c.script_args()
 OUT = os.path.abspath(args[0] if args else "assets/blender/vehicles")
-TYPES = ("battle", "flame", "siege", "flak")
+TYPES = ("battle", "flame", "siege", "flak", "arc")
 ALL = [f"enemy_{t}_t{n}" for t in TYPES for n in (1, 2, 3)]
 NAMES = args[1:] or ALL
 
 # Linear hull paint per type, for sprites.py's 4th argument.
 PAINT = {"battle": (0.05, 0.055, 0.062), "flame": (0.016, 0.016, 0.018), "siege": (0.05, 0.085, 0.14),
-         "flak": (0.27, 0.28, 0.28)}
+         "flak": (0.27, 0.28, 0.28), "arc": (0.3, 0.22, 0.05)}
 # Per-tier hull scale relative to the Warden (x width, y length, z height), wheels a side, tyre radius.
 TIER = {
     1: dict(sx=0.86, sy=0.8, sz=0.88, wheels=3, tyre=0.18),
@@ -70,6 +70,8 @@ def mats():
         hazard=c.material("Hazard", (0.8, 0.6, 0.05), 0.0, 0.6),
         hazred=c.material("HazardRed", (0.7, 0.1, 0.05), 0.0, 0.6),
         fuel=c.material("FuelTank", (0.9, 0.35, 0.08), 0.0, 0.5),
+        copper=c.material("Copper", (0.7, 0.35, 0.15), 0.9, 0.35),
+        glow=c.material("ArcGlow", (0.4, 0.85, 1.0), 0.0, 0.3, emission=(0.4, 0.85, 1.0)),
         canvas=c.material("Canvas", (0.36, 0.34, 0.24), 0.0, 0.95),
         wood=c.material("Wood", (0.35, 0.25, 0.15), 0.0, 0.85),
     )
@@ -187,7 +189,7 @@ def hull(M, tier, kind):
     if tier >= 2:
         h.append(c.box("PatchPlate", (0.012, 0.3, 0.16), (-0.53 * sx, -0.4 * sy, 0.62 * sz), M["rust"], bevel=0.002,
                        rot=(0, -18, 0)))
-    {"battle": battle_hull, "flame": flame_hull, "siege": siege_hull, "flak": flak_hull}[kind](
+    {"battle": battle_hull, "flame": flame_hull, "siege": siege_hull, "flak": flak_hull, "arc": arc_hull}[kind](
         h, M, tier, sx, sy, sz, deck, r, wx)
     return join_at(h, "Hull"), deck
 
@@ -323,6 +325,17 @@ def flak_hull(h, M, tier, sx, sy, sz, deck, r, wx):
     h.append(c.box("Generator", (0.3 * sx, 0.26, 0.2), (-0.24 * sx, -0.55 * sy, deck + 0.1), M["paint"],
                    bevel=0.012))
     h.append(c.box("AmmoBin", (0.22, 0.2, 0.16), (0.24 * sx, -0.58 * sy, deck + 0.08), M["metal"], bevel=0.01))
+    cargo_rack(h, M, tier, sx, sy, sz, r)
+
+
+def arc_hull(h, M, tier, sx, sy, sz, deck, r, wx):
+    louvres(h, M, tier, sx, sy, deck, y0=-0.62)
+    # Capacitor banks along the back deck.
+    for side in (-1, 1):
+        for k in range(2 if tier < 3 else 3):
+            x = (0.13 + k * 0.16) * sx * side
+            h.append(c.cylinder(f"Cap{side}{k}", 0.075, 0.24, (x, -0.55 * sy, deck + 0.12), M["copper"], segments=14))
+            h.append(c.cylinder(f"CapTop{side}{k}", 0.05, 0.03, (x, -0.55 * sy, deck + 0.25), M["glow"], segments=12))
     cargo_rack(h, M, tier, sx, sy, sz, r)
 
 
@@ -557,9 +570,31 @@ def flak_turret(M, tier):
     return t, b, (0, 0.12, 0.3 * s), 72, 0.29 + gl
 
 
-TURRETS = {"battle": battle_turret, "flame": flame_turret, "siege": siege_turret, "flak": flak_turret}
+def arc_turret(M, tier):
+    """A copper Tesla coil with a glowing tip on a low armoured mount; twin side coils at tier 3."""
+    t, b = [], []
+    s = {1: 0.88, 2: 1.0, 3: 1.18}[tier]
+    t.append(turret_body(M, "TurretBody", 0.38 * s, 0.34 * s, 0.34 * s, 0.2 * s))
+    t.append(c.box("TurretStripe", (0.6 * s, 0.012, 0.06), (0, -0.345 * s, 0.1 * s), M["team"], bevel=0.0))
+    t.append(c.cylinder("CoilBase", 0.26 * s, 0.07, (0, 0, 0.23 * s), M["metal"], segments=24))
+    if tier == 3:
+        for side in (-1, 1):
+            x = 0.38 * side
+            t.append(c.cylinder(f"SideCoil{side}", 0.05, 0.5, (x, -0.1, 0.4), M["copper"], segments=12, radius_top=0.03))
+            t.append(c.cylinder(f"SideTip{side}", 0.06, 0.1, (x, -0.1, 0.7), M["glow"], segments=12, radius_top=0.02))
+    n, L = {1: (4, 0.72), 2: (5, 0.9), 3: (6, 1.1)}[tier]
+    b.append(c.cylinder("CoilCore", 0.075, L, (0, L / 2, 0), M["dark"], axis="Y", segments=16, radius_top=0.055))
+    for i in range(n):
+        b.append(c.cylinder(f"CoilDisc{i}", 0.21 - 0.018 * i, 0.06, (0, 0.1 + i * (L - 0.14) / (n - 1), 0), M["copper"], axis="Y",
+                            segments=20))
+    b.append(c.cylinder("CoilCrown", 0.25, 0.07, (0, L, 0), M["metal"], axis="Y", segments=20, radius_top=0.14))
+    b.append(c.cylinder("CoilTip", 0.13, 0.26, (0, L + 0.16, 0), M["glow"], axis="Y", segments=16, radius_top=0.04))
+    return t, b, (0, 0.0, 0.24 * s), 90, L + 0.3
+
+
+TURRETS = {"battle": battle_turret, "flame": flame_turret, "siege": siege_turret, "flak": flak_turret, "arc": arc_turret}
 # Turret pivot position along the hull (fraction of the Warden half-length; z is the deck height).
-PIVOT_Y = {"battle": -0.08, "flame": 0.24, "siege": -0.45, "flak": 0.12}
+PIVOT_Y = {"battle": -0.08, "flame": 0.24, "siege": -0.45, "flak": 0.12, "arc": 0.05}
 
 
 def screen_extent(objs, dirs=64):

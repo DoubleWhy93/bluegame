@@ -55,6 +55,7 @@ func setup(p_building: Building) -> void:
 	_update_team()
 
 
+
 ## Stand-in art for buildings whose own sheets haven't been rendered yet.
 const FALLBACK := {"lab": "factory_siege", "airfield": "factory_flak", "power": "tech"}
 

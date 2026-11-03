@@ -7,14 +7,14 @@ const TILE := 2.0
 const PACE := 0.5
 
 const BUILDINGS := {
-	"hq": {"name": "Headquarters", "size": Vector2i(3, 3), "hp": 3200.0, "height": 3.6},
-	"factory": {"name": "Tank Factory", "size": Vector2i(3, 3), "hp": 1800.0, "height": 2.8},
-	"mine": {"name": "Gold Mine", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
-	"radar": {"name": "Radar", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
-	"tech": {"name": "Tech Center", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8},
-	"lab": {"name": "Super Lab", "size": Vector2i(3, 3), "hp": 2400.0, "height": 3.2},
-	"power": {"name": "Power Plant", "size": Vector2i(2, 2), "hp": 1400.0, "height": 3.0},
-	"airfield": {"name": "Airfield", "size": Vector2i(3, 3), "hp": 1800.0, "height": 2.4},
+	"hq": {"name": "Headquarters", "size": Vector2i(3, 3), "hp": 3200.0, "height": 3.6, "desc": "Command centre. Launches a UFO; lose every HQ and the side is finished."},
+	"factory": {"name": "Tank Factory", "size": Vector2i(3, 3), "hp": 1800.0, "height": 2.8, "desc": "Builds one type of tank without stopping. Tech upgrades its tier."},
+	"mine": {"name": "Gold Mine", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8, "desc": "Earns gold for its owner, which pays for turrets."},
+	"radar": {"name": "Radar", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8, "desc": "Builds fighter strikes for its owner's reserve."},
+	"tech": {"name": "Tech Center", "size": Vector2i(2, 2), "hp": 1200.0, "height": 2.8, "desc": "Earns tech points, which pay for factory upgrades."},
+	"lab": {"name": "Super Lab", "size": Vector2i(3, 3), "hp": 2400.0, "height": 3.2, "desc": "Builds walking war machines, the strongest ground units."},
+	"power": {"name": "Power Plant", "size": Vector2i(2, 2), "hp": 1400.0, "height": 3.0, "desc": "Speeds up all its owner's production."},
+	"airfield": {"name": "Airfield", "size": Vector2i(3, 3), "hp": 1800.0, "height": 2.4, "desc": "Builds aircraft for its owner's reserve."},
 }
 
 ## Each Power Plant you own speeds up all your production (factories, labs, airfields, radar, UFOs)
@@ -30,7 +30,7 @@ const LAB_CAP := 2
 const AIRCRAFT := {
 	"fighter": {"name": "Fighter Strike", "key": "F", "interval": 35.0 / PACE, "max": 3},
 	"bomber": {"name": "Bomber", "key": "B", "interval": 45.0 / PACE, "max": 2,
-		"bombs": 7, "spacing": 1.7, "radius": 2.0, "damage": 75.0},
+		"hp": 130.0, "speed": 10.0, "bombs": 7, "spacing": 1.7, "radius": 2.6, "damage": 140.0},
 	"gunship": {"name": "Gunship", "key": "G", "interval": 50.0 / PACE, "max": 2,
 		"hp": 420.0, "speed": 10.0 * PACE, "loiter": 12.0, "range": 5.5, "damage": 22.0, "cooldown": 0.35 / PACE},
 	# Lands tanks anywhere on the map. Can be shot down on the way in, tanks and all.
@@ -78,6 +78,7 @@ const TURRET_ORDER := ["gun", "aa", "cannon", "mortar", "flame", "missile"]
 ##   flame     - short-range flamethrower; burns everything in a cone, ignores armour
 ##   artillery - long-range lobbed shell with splash; has a minimum range and must stop to fire
 ##   flak      - rapid-fire anti-air; also hits ground targets for a fraction of its damage
+##   arc       - lightning that ignores armour and jumps from its target to others close by; ground only
 ## `interval` is the factory's production time for that type. Stats are for tier 1; see TIER.
 const TANKS := {
 	"battle": {
@@ -105,8 +106,15 @@ const TANKS := {
 		"armor_front": 90.0, "armor_side": 55.0, "armor_rear": 35.0, "turret_speed": 110.0 * PACE,
 		"ground_factor": 0.2,
 	},
+	"arc": {
+		"name": "Arc Tank", "weapon": "arc", "interval": 14.0 / PACE,
+		"hp": 220.0, "speed": 3.4 * PACE, "range": 9.0, "damage": 30.0, "cooldown": 1.6 / PACE, "pen": 0.0,
+		"armor_front": 95.0, "armor_side": 55.0, "armor_rear": 40.0, "turret_speed": 120.0 * PACE,
+		# How many extra enemies each bolt jumps to, how far a jump reaches, and what each jump keeps.
+		"jumps": 2, "jump_range": 5.0, "jump_factor": 0.7,
+	},
 }
-const TANK_ORDER := ["battle", "flame", "siege", "flak"]
+const TANK_ORDER := ["battle", "flame", "siege", "flak", "arc"]
 ## Built by Super Labs only: a walking heavy weapons platform with twin cannons and anti-air missiles.
 const ELITE := {
 	"name": "Juggernaut", "weapon": "shell", "interval": LAB_INTERVAL,
@@ -138,6 +146,10 @@ const ABILITIES := {
 	"flak": {
 		2: {"name": "Proximity fuze", "desc": "Bursts also hit nearby aircraft; longer range."},
 		3: {"name": "SAM battery", "desc": "Adds heavy homing missiles against aircraft."},
+	},
+	"arc": {
+		2: {"name": "Forked lightning", "desc": "Each bolt jumps to two more enemies."},
+		3: {"name": "Overload", "desc": "Everything the bolt hits stops firing for a moment."},
 	},
 }
 

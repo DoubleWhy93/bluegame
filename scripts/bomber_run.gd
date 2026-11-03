@@ -1,72 +1,69 @@
 class_name BomberRun
-extends Node3D
+extends Gunship
 ## A one-use bomber: flies in from its side of the map and carpet-bombs a line through the target point,
-## along its flight path. Like the fighter strike, AA can't stop it; the line makes it good against
-## columns of tanks and turret rows, poor against a single spread-out target.
+## along its flight path. It hits very hard but is slow and thin-skinned: unlike the fighter strike it's a
+## real aircraft, and about four AA turrets over the target shoot it down before the run is finished.
 
-var game: Game
-var team := Team.PLAYER
-var point := Vector3.ZERO
-var _jet: Sprite2D
-var _shadow: Node2D
+const ALTITUDE := 8.0
+const APPROACH := 70.0
+
+var _dir := Vector3.ZERO
+var _first := Vector3.ZERO
+var _bombs := 0
+var _spacing := 0.0
+var _released := 0
 var _marker: Node2D
+var _engines: AudioStreamPlayer2D
 
 
 func _ready() -> void:
 	var d: Dictionary = Defs.AIRCRAFT.bomber
-	var view := WorldView.current
-	var side := -1.0 if team == Team.PLAYER else 1.0
-	var dir := Vector3(-side, 0.0, 0.0)
-	var n := int(d.bombs)
-	var half := (n - 1) * 0.5 * float(d.spacing)
+	_dir = Vector3(-1.0 if team == Team.PLAYER else 1.0, 0.0, 0.0)
+	_bombs = int(d.bombs)
+	_spacing = float(d.spacing)
+	var half := (_bombs - 1) * 0.5 * _spacing
+	_first = point - _dir * half
+	heading = atan2(-_dir.x, -_dir.z)
+	global_position = point - _dir * APPROACH + Vector3.UP * ALTITUDE
+	_engines = Sfx.at("bomber", global_position)
 	# Marker: the strip that will be bombed.
 	_marker = Node2D.new()
 	var color := Team.color(team)
 	_marker.draw.connect(func() -> void:
-		var a := WorldView.to_screen(point - dir * half)
-		var b := WorldView.to_screen(point + dir * half)
+		var a := WorldView.to_screen(point - _dir * half)
+		var b := WorldView.to_screen(point + _dir * half)
 		_marker.draw_line(a, b, Color(color, 0.8), 3.0)
 		Fx.draw_ground_ring(_marker, a, float(d.radius), Color(color, 0.6))
 		Fx.draw_ground_ring(_marker, b, float(d.radius), Color(color, 0.6)))
-	view.markers.add_child(_marker)
-	var sheet := "bomber" if not Sheet.meta("bomber").is_empty() else "fighter"
-	_jet = Sheet.sprite(sheet, Sheet.team_variant(team))
-	if sheet == "fighter":
-		_jet.scale *= 1.5
-	_jet.frame = Iso.frame_of(Iso.heading_of(Vector2(dir.x, dir.z)), _jet.hframes * _jet.vframes)
-	view.air.add_child(_jet)
-	_shadow = Node2D.new()
-	_shadow.draw.connect(func() -> void: Fx.draw_ellipse(_shadow, Vector2.ZERO, 1.6, Color(0, 0, 0, 0.3)))
-	view.shadows.add_child(_shadow)
-	var start := point - dir * 70.0 + Vector3.UP * 9.0
-	var first := point - dir * half + Vector3.UP * 8.0
-	var last := point + dir * half + Vector3.UP * 8.0
-	var leave := point + dir * 70.0 + Vector3.UP * 10.0
-	var speed := 26.0
-	var tw := create_tween()
-	tw.tween_method(_place.bind(start, first), 0.0, 1.0, start.distance_to(first) / speed)
-	tw.tween_method(_place.bind(first, last), 0.0, 1.0, first.distance_to(last) / speed)
-	tw.tween_method(_place.bind(last, leave), 0.0, 1.0, last.distance_to(leave) / speed)
-	tw.tween_callback(func() -> void:
-		_jet.queue_free()
-		_shadow.queue_free()
-		queue_free())
-	# Bombs leave the bay as the bomber passes each point and land a moment later.
-	var t0 := start.distance_to(first) / speed
-	for i in n:
-		var p := point - dir * half + dir * (i * float(d.spacing))
-		get_tree().create_timer(t0 + i * float(d.spacing) / speed + 0.45).timeout.connect(_drop.bind(p))
-	get_tree().create_timer(t0 + n * float(d.spacing) / speed + 0.6).timeout.connect(_marker.queue_free)
+	WorldView.current.markers.add_child(_marker)
 
 
-func _place(f: float, a: Vector3, b: Vector3) -> void:
-	var p := a.lerp(b, f)
-	var ground := WorldView.to_screen(WorldView.on_ground(p))
-	_jet.position = ground + Vector2(0, Iso.to_screen(Vector2.ZERO, p.y).y)
-	_shadow.position = ground
+func _exit_tree() -> void:
+	if is_instance_valid(_engines):
+		_engines.stop()
+	if is_instance_valid(_marker):
+		_marker.queue_free()
 
 
-func _drop(p: Vector3) -> void:
-	var d: Dictionary = Defs.AIRCRAFT.bomber
-	game.damage_area(team, p, float(d.radius), float(d.damage))
-	Fx.heavy_impact(game.world, p, 1.5)
+func target_priority(_e: Entity) -> float:
+	return INF
+
+
+func _update_movement(delta: float) -> void:
+	global_position += _dir * speed * delta
+	if is_instance_valid(_engines):
+		_engines.global_position = WorldView.to_screen(WorldView.on_ground(global_position))
+	var along := (global_position - _first).dot(_dir)
+	# Bombs leave the bay as the bomber passes each point and land a moment later, even if it goes down.
+	while _released < _bombs and along >= _released * _spacing:
+		var p := _first + _dir * (_released * _spacing)
+		get_tree().create_timer(0.45).timeout.connect(game.bomb_landed.bind(team, p))
+		_released += 1
+	if along > APPROACH * 2.0:
+		game.on_entity_destroyed(self)
+		view.queue_free()
+		queue_free()
+
+
+func _fire(_target: Entity) -> void:
+	pass

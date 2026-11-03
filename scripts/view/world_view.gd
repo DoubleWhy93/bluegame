@@ -134,18 +134,19 @@ func _process(_delta: float) -> void:
 	_selection_marker.queue_redraw()
 
 
-## Outline of the selected building and, for a factory, a line to its rally flag.
+## Outline of the selected building, in its owner's colour if it isn't yours, and for your factory a line
+## to its rally flag.
 func _draw_selection() -> void:
 	var b := game.selected_building
 	if not is_instance_valid(b):
 		return
-	var col := Color(0.45, 1.0, 0.6, 0.9)
+	var col := Color(0.45, 1.0, 0.6, 0.9) if b.team == Team.PLAYER else Color(Team.color(b.team), 0.9)
 	var r := b.footprint_rect().grow(0.15)
 	var pts := PackedVector2Array()
 	for corner: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y), r.position]:
 		pts.append(Iso.to_screen(corner, b.global_position.y))
 	_selection_marker.draw_polyline(pts, col, 2.0, true)
-	if b.kind != "factory":
+	if b.kind != "factory" or b.team != Team.PLAYER:
 		return
 	var from := to_screen(on_ground(Defs.cell_to_world(b.exit_cell())))
 	var to := to_screen(on_ground(b.rally_point()))

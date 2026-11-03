@@ -2,8 +2,8 @@
 
 Run:  blender -b --python tools/blender/vehicles_player.py -- <out_dir> [names ...] [--meta <sprites_dir>]
 
-Writes <out_dir>/<name>.glb for each vehicle (default: all twelve), names player_<type>_t<tier> with type in
-battle / flame / siege / flak and tier 1..3. Each model has the usual parts for sprites.py: "Hull", "Turret"
+Writes <out_dir>/<name>.glb for each vehicle (default: all fifteen), names player_<type>_t<tier> with type in
+battle / flame / siege / flak / arc and tier 1..3. Each model has the usual parts for sprites.py: "Hull", "Turret"
 (origin = rotation pivot) with child "Barrel" and its child empty "Muzzle" at the weapon tip, and placeholder
 materials (Paint, Patch, Rust, Metal, Track, Rubber, Light, TeamMark, Insignia, InsigniaDark, Canvas, Wood,
 FuelTank) that sprites.py swaps for weathered ones. It also merges the exhaust stack tops (model metres: x right,
@@ -20,6 +20,8 @@ blades, slat cages and jerrycans. Each type has its own paint and silhouette so 
           rocket box at T3); large recoil spades raised at the back.
   flak    grey-green with white / black chequer bands; near-vertical autocannons (2 / 4 / 6 barrels) and a big
           sensor panel or dish on a mast: the tallest silhouette.
+  arc     teal-grey; a copper Tesla coil with a glowing tip standing on the turret (flanked by two small coils at
+          T3) and capacitor banks on the back deck.
 Tiers scale the Scrapper hull and change the kit:
   T1  ~1.8 m, light and crude: four road wheels, a pipe ram instead of a blade, one stack, thin rusty plates.
   T2  ~2.2 m, the Scrapper's hull (player_battle_t2 is the Scrapper).
@@ -40,15 +42,15 @@ import common as c  # noqa: E402
 import render_setup  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-TYPES = ("battle", "flame", "siege", "flak")
+TYPES = ("battle", "flame", "siege", "flak", "arc")
 TIER_SCALE = {1: (0.86, 0.82, 0.86), 2: (1.0, 1.0, 1.0), 3: (1.25, 1.3, 1.2)}
 # Type proportions on top of the tier: flame short and squat, siege long and low.
 TYPE_SCALE = {"battle": (1.0, 1.0, 1.0), "flame": (1.06, 0.88, 0.9), "siege": (0.97, 1.14, 0.85),
-              "flak": (1.0, 1.0, 1.0)}
+              "flak": (1.0, 1.0, 1.0), "arc": (1.0, 1.0, 1.0)}
 # Paint colour per type (linear RGB), passed to sprites.py.
 PAINT = {"battle": (0.15, 0.14, 0.08), "flame": (0.032, 0.03, 0.028), "siege": (0.42, 0.34, 0.2),
-         "flak": (0.12, 0.15, 0.12)}
-PIVOT_Y = {"battle": 0.02, "flame": 0.2, "siege": -0.28, "flak": 0.1}
+         "flak": (0.12, 0.15, 0.12), "arc": (0.1, 0.17, 0.17)}
+PIVOT_Y = {"battle": 0.02, "flame": 0.2, "siege": -0.28, "flak": 0.1, "arc": 0.05}
 PPM = 64.0
 DIRS = 64
 
@@ -68,6 +70,8 @@ class Mats:
         self.canvas = c.material("Canvas", (0.36, 0.34, 0.24), 0.0, 0.95)
         self.wood = c.material("Wood", (0.35, 0.25, 0.15), 0.0, 0.85)
         self.fuel = c.material("FuelTank", (0.8, 0.16, 0.03), 0.2, 0.5)
+        self.copper = c.material("Copper", (0.7, 0.35, 0.15), 0.9, 0.35)
+        self.glow = c.material("ArcGlow", (0.4, 0.85, 1.0), 0.0, 0.3, emission=(0.4, 0.85, 1.0))
 
 
 class Kit:
@@ -239,7 +243,7 @@ def build_hull(K, tier, kind, M):
             H.append(K.box(f"CheekPlate{side}", (0.04, 0.9, 0.14), (0.5 * side, -0.05, 0.6), M.patch, bevel=0.006))
 
     # Engine deck and exhaust stacks (T3: four).
-    if kind in ("battle", "flak"):
+    if kind in ("battle", "flak", "arc"):
         for i in range(5):
             H.append(K.box(f"Grille{i}", (0.5, 0.035, 0.02), (0, -0.48 - i * 0.07, 0.69), M.metal, bevel=0.003))
         H.append(K.box("DeckHatch", (0.32, 0.26, 0.025), (-0.1, -0.08, 0.69), M.patch, bevel=0.005))
@@ -320,6 +324,15 @@ def build_hull(K, tier, kind, M):
         for side in (-1, 1):
             H.append(K.box(f"AmmoBox{side}", (0.2, 0.3, 0.16), (0.3 * side, -0.62, 0.77), M.paint, bevel=0.01))
             H.append(K.box(f"AmmoStripe{side}", (0.21, 0.04, 0.17), (0.3 * side, -0.55, 0.77), M.team, bevel=0.0))
+    elif kind == "arc":
+        # Capacitor banks on the back deck, cabled up to the turret.
+        for side in (-1, 1):
+            for k in range(2 if tier < 3 else 3):
+                x = (0.14 + k * 0.17) * side
+                H.append(K.cyl(f"Cap{side}{k}", 0.075, 0.26, (x, -0.62, 0.84), M.copper, segments=14))
+                H.append(K.cyl(f"CapTop{side}{k}", 0.05, 0.03, (x, -0.62, 0.98), M.glow, segments=12))
+            H.append(K.beam(f"Cable{side}", (0.2 * side, -0.55, 0.85), (0.14 * side, PIVOT_Y[kind] - 0.28, 0.74), 0.03,
+                            M.rubber))
     return c.join(H, "Hull"), exhaust
 
 
@@ -530,7 +543,31 @@ def turret_flak(K, tier, M):
     return T, B, K.v((0, 0.05, 0.32)), 68.0, 0.2 + L + 0.04
 
 
-TURRETS = {"battle": turret_battle, "flame": turret_flame, "siege": turret_siege, "flak": turret_flak}
+def turret_arc(K, tier, M):
+    T = []
+    T.append(K.poly_z("Tub", [(-0.34, -0.3), (0.34, -0.3), (0.42, 0.0), (0.3, 0.32), (-0.3, 0.32), (-0.42, 0.0)], 0.0, 0.24,
+                      M.paint, top_scale=0.86, bevel=0.012))
+    T.append(K.box("TubBand", (0.7, 0.02, 0.08), (0, 0.325, 0.12), M.team, bevel=0.0))
+    T.append(K.cyl("CoilBase", 0.27, 0.08, (0, 0, 0.27), M.metal, segments=24))
+    if tier == 3:
+        for side in (-1, 1):
+            x = 0.36 * side
+            T.append(K.cyl(f"SideCoil{side}", 0.05, 0.5, (x, -0.12, 0.47), M.copper, segments=12, radius_top=0.03))
+            for k in range(3):
+                T.append(K.cyl(f"SideDisc{side}{k}", 0.1 - k * 0.015, 0.03, (x, -0.12, 0.34 + k * 0.13), M.copper, segments=14))
+            T.append(K.cyl(f"SideTip{side}", 0.06, 0.1, (x, -0.12, 0.76), M.glow, segments=12, radius_top=0.02))
+    # The coil: modelled along +Y, stood straight up by the 90 degree elevation.
+    n, L = {1: (4, 0.72), 2: (5, 0.9), 3: (6, 1.1)}[tier]
+    B = [c.cylinder("CoilCore", 0.075, L, (0, L / 2, 0), M.dark, axis="Y", segments=16, radius_top=0.055)]
+    for i in range(n):
+        r = 0.21 - 0.018 * i
+        B.append(c.cylinder(f"CoilDisc{i}", r, 0.06, (0, 0.1 + i * (L - 0.14) / (n - 1), 0), M.copper, axis="Y", segments=20))
+    B.append(c.cylinder("CoilCrown", 0.25, 0.07, (0, L, 0), M.metal, axis="Y", segments=20, radius_top=0.14))
+    B.append(c.cylinder("CoilTip", 0.13, 0.26, (0, L + 0.16, 0), M.glow, axis="Y", segments=16, radius_top=0.04))
+    return T, B, K.v((0, 0.0, 0.28)), 90.0, L + 0.3
+
+
+TURRETS = {"battle": turret_battle, "flame": turret_flame, "siege": turret_siege, "flak": turret_flak, "arc": turret_arc}
 
 
 def build(kind, tier):

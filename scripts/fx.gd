@@ -31,10 +31,39 @@ static func tracer(_parent: Node, from: Vector3, to: Vector3, color := Color(2.0
 	tw.tween_callback(line.queue_free)
 
 
+## A lightning bolt between two world points: a jagged white core in a blue glow. `sound` is off for chain jumps,
+## which would otherwise stack the same crack several times in one shot.
+static func arc_bolt(from: Vector3, to: Vector3, sound := true) -> void:
+	if sound:
+		Sfx.at("zap", from)
+	var a := WorldView.to_screen(from)
+	var b := WorldView.to_screen(to)
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var pts := PackedVector2Array([a])
+	var side := (b - a).orthogonal().normalized()
+	var steps := maxi(3, int(a.distance_to(b) / 16.0))
+	for i in range(1, steps):
+		pts.append(a.lerp(b, float(i) / steps) + side * randf_range(-11.0, 11.0))
+	pts.append(b)
+	for spec: Array in [[9.0, Color(0.3, 0.75, 2.2, 0.6)], [3.0, Color(2.6, 3.0, 3.6)]]:
+		var line := Line2D.new()
+		line.points = pts
+		line.width = spec[0]
+		line.default_color = spec[1]
+		line.material = mat
+		_fx_layer().add_child(line)
+		var tw := line.create_tween()
+		tw.tween_property(line, "modulate:a", 0.0, 0.2)
+		tw.tween_callback(line.queue_free)
+	_flash(b, Color(0.5, 0.8, 1.0), 1.6, 3.0, 0.18)
+
+
 ## A gout of flame from `from` along `dir` (world, flat), reaching `reach` metres.
 ## One burst of a flamethrower: a stream of fire from `from` along `dir` (world, flat) that spreads, rolls
 ## upward and turns to smoke at `reach` metres. Bursts overlap into a continuous stream while firing.
 static func flame_jet(_parent: Node, from: Vector3, dir: Vector3, reach: float) -> void:
+	Sfx.at("flame", from)
 	var a := WorldView.to_screen(from)
 	# Aim at the ground at the end of the reach, so the stream arcs down onto its target.
 	var b := WorldView.to_screen(Vector3(from.x, 0.3, from.z) + dir * reach)
@@ -62,6 +91,8 @@ static func flame_jet(_parent: Node, from: Vector3, dir: Vector3, reach: float) 
 
 ## Heavy gun firing: big flash, a lingering cloud of blast smoke and a dust ring kicked up from the ground.
 static func muzzle_blast(_parent: Node, pos: Vector3, dir: Vector3, size := 1.0) -> void:
+	if size >= 0.6:
+		Sfx.at("artillery", pos)
 	var at := WorldView.to_screen(pos)
 	var forward := (WorldView.to_screen(pos + dir) - at).normalized()
 	_flash(at, Color(1.0, 0.75, 0.4), 3.2, 6.0 * size, 0.25)
@@ -170,6 +201,7 @@ static func end_round(r: Node2D) -> void:
 
 ## Anti-air burst: a sharp flash and a black puff of flak smoke that hangs in the air.
 static func flak_burst(_parent: Node, pos: Vector3) -> void:
+	Sfx.at("flak", pos)
 	var at := WorldView.to_screen(pos)
 	_flash(at, Color(1.0, 0.7, 0.35), 1.4, 2.0, 0.12)
 	var flash := _burst(at, 8, 0.12, Color(4, 3, 1.5), Color(1, 0.4, 0.1, 0), 90.0, 180.0)
@@ -210,6 +242,7 @@ static func popup(_parent: Node, pos: Vector3, text: String, color: Color) -> vo
 
 
 static func ricochet(_parent: Node, pos: Vector3, incoming: Vector3) -> void:
+	Sfx.at("ricochet", pos)
 	var at := WorldView.to_screen(pos)
 	var away := -Iso.to_screen(Vector2(incoming.x, incoming.z)).normalized()
 	var p := _burst(at, 10, 0.25, Color(3.0, 2.4, 1.4), Color(1.0, 0.5, 0.2, 0.0), 260.0, 35.0)
@@ -237,6 +270,7 @@ static func weld_sparks(at: Vector2) -> void:
 
 
 static func muzzle_flash(_parent: Node, pos: Vector3, size := 1.0) -> void:
+	Sfx.at("mg" if size < 0.8 else "gun" if size < 1.4 else "cannon", pos)
 	var at := WorldView.to_screen(pos)
 	_flash(at, Color(1.0, 0.75, 0.4), 2.0, 3.0 * size, 0.15)
 	var p := _burst(at, 10, 0.18, Color(4, 2.8, 1.2), Color(1, 0.4, 0.1, 0), 120.0 * size, 8.0)
@@ -253,6 +287,7 @@ static func explosion(_parent: Node, pos: Vector3, size := 1.0, _color := Color(
 
 ## Explosion from the Blender fire/smoke simulation flipbook, anchored at its base, at a canvas position.
 static func explosion_at(at: Vector2, size: float) -> void:
+	Sfx.at_screen("hit" if size < 0.9 else "explosion_s" if size < 1.7 else "explosion_m" if size < 2.3 else "explosion_l", at)
 	var s := Sprite2D.new()
 	s.texture = load(EXPLOSION)
 	s.hframes = 8

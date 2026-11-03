@@ -1,7 +1,7 @@
 class_name Gunship
 extends Unit
 ## A one-use gunship: flies to a point, circles it for a while strafing hostile ground units and turrets
-## below, then heads home. Unlike the fighter and bomber it's a real aircraft in the fight, so AA turrets,
+## below, then heads home. Unlike the fighter it's a real aircraft in the fight, so AA turrets,
 ## flak tanks and elite units can shoot it down.
 
 ## Sprite sheet and Defs.AIRCRAFT entry.
@@ -78,6 +78,7 @@ func _update_movement(delta: float) -> void:
 
 func _fire(target: Entity) -> void:
 	var hit := target.aim_point()
+	Sfx.at("mg", global_position)
 	var c := Team.color(team).lightened(0.4)
 	Fx.tracer(game.world, global_position + Vector3.DOWN * 0.3, hit, Color(c.r * 2.8, c.g * 2.6, c.b * 1.6), 0.06, 0.08)
 	Fx.explosion(game.world, hit, 0.4)
