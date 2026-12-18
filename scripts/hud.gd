@@ -485,6 +485,14 @@ func _panel() -> PanelContainer:
 	sb.set_corner_radius_all(8)
 	sb.border_width_bottom = 2
 	sb.border_color = Color(ACCENT, 0.6)
+	if game.view.river:
+		sb.bg_color = Color("161d1bed")
+		sb.set_corner_radius_all(5)
+		sb.set_border_width_all(1)
+		sb.border_color = Color("af9466")
+		sb.shadow_size = 5
+		sb.shadow_offset = Vector2(0,2)
+		sb.shadow_color = Color(0,0,0,0.44)
 	sb.set_content_margin_all(12)
 	p.add_theme_stylebox_override("panel", sb)
 	return p
@@ -495,6 +503,8 @@ func _label(text: String, font_size: int, color: Color) -> Label:
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", color)
+	if game.view.river and font_size <= 15:
+		l.add_theme_color_override("font_color",color.lerp(Color("fff2d9"),0.17))
 	return l
 
 
@@ -548,6 +558,11 @@ func _button(text: String) -> Button:
 		sb.set_corner_radius_all(6)
 		sb.border_width_top = 1
 		sb.border_color = Color(ACCENT, 0.35 if state != "disabled" else 0.1)
+		if game.view.river:
+			sb.set_corner_radius_all(3)
+			sb.set_border_width_all(1)
+			sb.bg_color = states[state].lerp(Color("23312c"),0.35)
+			sb.border_color = Color("b39b6c") if state in ["hover","pressed"] else Color("625a46")
 		sb.set_content_margin_all(8)
 		b.add_theme_stylebox_override(state, sb)
 	b.add_theme_color_override("font_disabled_color", Color(0.45, 0.47, 0.5))
@@ -591,8 +606,10 @@ class BarOverlay:
 			pts = PackedVector2Array([p + Vector2(-10, -7), p + Vector2(10, -7), p + Vector2(0, 9)])
 		var edge := pts.duplicate()
 		edge.append(pts[0])
+		if game.view.river:
+			draw_polyline(edge,Color(0.06,0.06,0.05,0.8),4.0,true)
 		draw_colored_polygon(pts, Team.color(e.team))
-		draw_polyline(edge, Color(0.03, 0.03, 0.03, 0.9), 1.5, true)
+		draw_polyline(edge, Color("f4ebcf") if game.view.river else Color(0.03, 0.03, 0.03, 0.9), 1.5, true)
 
 	## Green while healthy, amber when hurt, red when critical.
 	func _hp_color(f: float) -> Color:
@@ -627,10 +644,18 @@ class BarOverlay:
 	func _bar(e: Entity, w: float, h: float, progress: float, team_color: Color) -> void:
 		var p := game.view.to_viewport(e.global_position + Vector3.UP * e.bar_height)
 		var rect := Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h))
-		draw_rect(rect.grow(2.0), team_color)
+		if game.view.river:
+			draw_rect(rect.grow(2.0),Color("151913ef"))
+			draw_rect(Rect2(rect.position-Vector2(8,2),Vector2(7,h+4)),Color("151913ef"))
+			draw_rect(Rect2(rect.position-Vector2(7,1),Vector2(5,h+2)),team_color)
+		else:
+			draw_rect(rect.grow(2.0), team_color)
 		draw_rect(rect, Color(0.05, 0.05, 0.05, 0.9))
 		var f := clampf(e.hp / e.max_hp, 0.0, 1.0)
-		draw_rect(Rect2(rect.position, Vector2(w * f, h)), _hp_color(f))
+		var fill := _hp_color(f)
+		if game.view.river:
+			fill = fill.lerp(Color("dcc78e"),0.23)
+		draw_rect(Rect2(rect.position, Vector2(w * f, h)), fill)
 		# Subtle segment ticks every quarter, so health reads at a glance.
 		for q in [0.25, 0.5, 0.75]:
 			var x: float = rect.position.x + w * q

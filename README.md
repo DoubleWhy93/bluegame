@@ -112,10 +112,65 @@ Balance numbers all live in [scripts/defs.gd](scripts/defs.gd).
 
 ## Graphics
 
-Art direction: late-90s pre-rendered isometric RTS (in the spirit of *D.O.R.F.* and the Tiberian Sun era) set in a
-polluted rust-belt wasteland — washed-out colour, film grain, and dynamic lights from explosions, muzzle flashes and fires.
+First Light uses an orthographic 3D world by default. Terrain, water, timber bridges
+and all three tiers of battle, flame, flak, siege and arc vehicles render in 3D.
+Buildings, trees and rocks combine
+camera-facing artwork with 3D shadow geometry. Damaged cottages and falling trees
+switch to their underlying meshes. Other unit classes, production icons and effects
+use sprites. Factories share one facade and retain their production signs.
+Other missions use the original isometric renderer.
+Pass `--classic` after Godot's `--` separator to play First Light with its original sprites.
 
-Everything is modelled and rendered in Blender, then drawn in Godot as 2D sprites:
+Run `blender -b --factory-startup -P tools/blender/river_kit.py` from the repository root
+to rebuild the GLB and two packed maps in `assets/river`. Reimport with Godot after
+regenerating. The `fields.png` mask stores roads, ruts, field coverage and river depth
+in RGBA. The `flow.png` map aligns the mud texture with the lanes using lateral position,
+the cosine and sine of the longitudinal phase, and a coverage mask. Keep alpha border
+correction disabled for both data maps. The generated artwork in `works.png`,
+`sites.png`, `orchard.png`, `bank.png` and `verge.png` is separate from the Blender
+export. Preserve the cyan trim on industrial sites for team recoloring.
+The village positions come from
+`assets/sprites/level_01_cottages.json`. The 2D camera controls both projections.
+
+For the 24 specialist vehicles, the Blender script reads the rotating assemblies
+from `assets/blender/vehicles` and generates the matching hulls from
+`vehicles_player.py` and `vehicles_enemy.py`. Each hull stores a `rolling` array
+in its glTF node extras. In order, the six values are the lateral distance from
+the centre to a wheel, wheel radius, axle height, straight belt length, bend
+radius and longitudinal belt offset, all in metres. Wheeled vehicles use zeroes
+for the last three values. Preserve node extras on re-export.
+
+The chassis meshes use the first UV channel for animation. The U coordinate
+is zero on fixed surfaces, below 0.5 on wheels and above 0.5 on individual tread
+links. On opaque vehicles, vertex color alpha tags worn edges (0), painted panels
+(0.5), metal (0.61), rubber (0.71), fabric and leather (0.81), glass (0.91)
+and other materials (1). Preserve both channels on export.
+The Blender generator and
+`shaders/river_surface.gdshader` share the same closed path for the links. Run
+`godot --path . --fixed-fps 60 -s res://tests/river_view_test.gd` with a rendering
+window to check motion, selection, camera alignment and scenery damage.
+
+### Classic artwork
+
+First Light opens in daylight along the Rust River. Its fields, dirt roads and cottages are
+baked into the map by [first_light.py](tools/blender/first_light.py). Godot draws the trees separately
+so a fallen canopy reveals the terrain underneath. The three
+[farmhouse variants](tools/blender/farmhouse.py) share a two-cell footprint and use procedural
+materials. The scenery uses the existing terrain cells. To rebuild the map and normals from the project root, run
+`blender -b --python tools/blender/level_map.py -- levels/level_01.json assets/sprites/level_01.jpg 24 8`.
+Rebuild the matching 72 px/m cottage atlas after scenery changes with
+`blender -b --python tools/blender/level_map.py -- levels/level_01.json assets/sprites/level_01_cottages.jpg 24 12 --cottages`.
+Rebuild the damaged cottage atlas and tree locations with
+`blender -b --python tools/blender/level_map.py -- levels/level_01.json assets/sprites/level_01_damage.jpg 24 10 --cottages --damaged`.
+Render the broadleaf, birch and spruce crowns and both fall directions with
+`blender -b --python tools/blender/falling_trees.py -- assets/sprites/first_light_trees.png`.
+Render the eight matching ground cover patches with
+`blender -b --python tools/blender/undergrowth.py -- assets/sprites/first_light_undergrowth.png`.
+Both generators use the folded leaf meshes in [woodland.py](tools/blender/woodland.py).
+Use the tree sheet with the matching tree-free terrain and cottage bakes. Tree falls are cosmetic
+and persist for the mission without changing movement costs or cover.
+
+Classic sprites are modelled and rendered in Blender, then drawn in Godot.
 
 - **Projection** ([scripts/view/iso.gd](scripts/view/iso.gd), [tools/blender/render_setup.py](tools/blender/render_setup.py)):
   orthographic camera from the south-east, 30° above the ground; sprites are rendered at 64 px/m and drawn at 48 px/m.
@@ -135,9 +190,13 @@ Scripts in [tools/blender/](tools/blender/) (Blender 5.2, background mode: `blen
 | `level_map.py <level.json> <out.png>` | Whole-map render from the ASCII level (ground, river, bridges, rock outcrops, junk) + normals + origin json |
 | `tank_scrapper.py`, `tank_warden.py` | Player salvage tank and enemy six-wheeled armoured car (`assets/blender/*.glb`) |
 | `sprites.py <model.glb> <out_dir> <name> <paint>` | 32-direction hull + turret sheets for a tank model |
-| `buildings.py <out_dir>` | HQ, factory, gold mine, radar — neutral/player/enemy variants, animated where they move |
+| `battle_hulls.py assets/sprites [names ...]` | Run after the base sprites to shape the stepped tracked hulls and tapered wheeled hulls, then add wheels, stowage, two-tone paint, edge wear and road dust. The paint pattern stays fixed in model space across all 64 directions. Rebuilds the hull sprites and matching normals from the vehicle GLBs. |
+| `buildings.py <out_dir> [names ...]` | Renders all ownership variants and shared normals. Use `hq factory_battle` for the glazed operations gallery and brick mill. |
 | `turrets.py`, `ufo.py`, `fighter.py`, `dropship.py` | All six turrets (base + 32-direction head), UFO spin, strike jet, dropship and drone (shared renderer: `unit_sheets.py`) |
 | `explosion.py` | Mantaflow fire/smoke simulation rendered to an 8×8 flipbook |
+| `impact_soil.py assets/blender/impact_soil.png` | Renders a 4×4 sequence of disturbed earth. The last frame stays on the terrain as a crater. |
+| `wreck_scatter.py assets/blender/wreck_scatter.png` | Renders 24 frames of tumbling scrap. The last frame remains with the soot after a wreck fades. |
+| `building_rubble.py assets/blender/building_rubble.png` | Renders eight piles of broken masonry and timber for damaged building foundations. |
 | `terrain_patch.py` | Small terrain test patch |
 
 Each sheet has a `<name>.json` with its frame grid and the anchor pixel where the model origin lands

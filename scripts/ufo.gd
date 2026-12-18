@@ -111,8 +111,7 @@ func _attack_spot(e: Entity) -> Vector3:
 
 
 func _fire(target: Entity) -> void:
-	var c := Team.color(team).lightened(0.3)
 	var hit := target.aim_point()
-	Fx.tracer(game.world, global_position + Vector3.DOWN * 0.45, hit, Color(c.r * 2.5, c.g * 2.5, c.b * 2.5), 0.07, 0.12)
+	(view as UfoView).fire_beam(hit)
 	Fx.explosion(game.world, hit, 0.6)
 	target.take_damage(damage, team, true)

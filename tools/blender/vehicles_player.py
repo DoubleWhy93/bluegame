@@ -139,7 +139,7 @@ def chequer(K, prefix, x, y0, y1, z, h, M, n=8, thick=0.012):
 # --- Hull ----------------------------------------------------------------------------------------------
 
 
-def build_hull(K, tier, kind, M):
+def build_hull(K, tier, kind, M, *, separate=False):
     """Scrapper hull (exact at T2 battle) with tier kit and type deck. Returns (Hull object, exhaust tops)."""
     rnd = random.Random(tier * 10 + TYPES.index(kind))
     H = []
@@ -333,6 +333,8 @@ def build_hull(K, tier, kind, M):
                 H.append(K.cyl(f"CapTop{side}{k}", 0.05, 0.03, (x, -0.62, 0.98), M.glow, segments=12))
             H.append(K.beam(f"Cable{side}", (0.2 * side, -0.55, 0.85), (0.14 * side, PIVOT_Y[kind] - 0.28, 0.74), 0.03,
                             M.rubber))
+    if separate:
+        return H, exhaust
     return c.join(H, "Hull"), exhaust
 
 

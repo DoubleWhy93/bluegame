@@ -25,9 +25,13 @@ static func spawn(p_game: Game, p_team: int, point: Vector3, dmg: float) -> void
 	n._visual = Node2D.new()
 	n._visual.position = WorldView.to_screen(n.global_position)
 	WorldView.current.fx.add_child(n._visual)
-	Fx.fire_column(n._visual, Vector2.ZERO)
-	Fx.fire_light(n._visual, Vector2(0, -10))
-	Fx.scorch(null, n.global_position, 0.9)
+	if WorldView.current.river:
+		Fx.ground_fire(n._visual, RADIUS, DURATION)
+		Fx.scorch(null, n.global_position, RADIUS)
+	else:
+		Fx.fire_column(n._visual, Vector2.ZERO)
+		Fx.fire_light(n._visual, Vector2(0, -10))
+		Fx.scorch(null, n.global_position, 0.9)
 
 
 func _process(delta: float) -> void:

@@ -183,12 +183,10 @@ func receive_shell(amount: float, shell_pen: float, attacker_team: int, from: Ve
 	var chance := clampf(shell_pen / armor, 0.05, 1.0)
 	var hit_pos := aim_point()
 	if randf() < chance:
-		Fx.explosion(game.world, hit_pos, 0.6)
-		Fx.popup(game.world, hit_pos + Vector3.UP * 0.8, "Rear hit!" if where == "rear" else "Penetrated", Color(1.0, 0.55, 0.35))
+		Fx.tank_hit(hit_pos, where == "rear", view as TankView, -to_shooter.normalized())
 		take_damage(amount, attacker_team)
 	else:
-		Fx.ricochet(game.world, hit_pos, (hit_pos - from).normalized())
-		Fx.popup(game.world, hit_pos + Vector3.UP * 0.8, "Deflected", Color(0.8, 0.85, 0.9))
+		Fx.ricochet(game.world, hit_pos, (hit_pos - from).normalized(), view as TankView)
 		take_damage(amount * Defs.DEFLECT_DAMAGE, attacker_team)
 
 
@@ -293,7 +291,7 @@ func _fire(target: Entity) -> void:
 func _fire_flame() -> void:
 	var muzzle := muzzle_position()
 	var forward := Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw))
-	Fx.flame_jet(game.world, muzzle, forward, attack_range)
+	Fx.flame_jet(game.world, muzzle, forward, attack_range, view as TankView)
 	game.burn_cone(team, global_position, forward, attack_range, cone, damage)
 	_flame_shots += 1
 	if tier >= 2 and _flame_shots % 3 == 0:
@@ -302,7 +300,7 @@ func _fire_flame() -> void:
 
 ## A bolt to the target that jumps on to the nearest enemy units and turrets, weaker each time. Ignores armour.
 func _fire_arc(target: Entity) -> void:
-	var from := muzzle_position()
+	var from := (view as TankView).arc_origin(muzzle_position())
 	var hit: Array[Entity] = []
 	var next := target
 	var amount := damage
@@ -341,7 +339,7 @@ func _fire_artillery(target: Entity) -> void:
 				if not is_instance_valid(self) or not is_alive():
 					return
 				var m := muzzle_position()
-				var s := Shell.lob(game, team, m, p, damage * 0.45, splash * 0.8)
+				var s := Shell.lob(game, team, m, p, damage * 0.45, splash * 0.8, true)
 				s.cluster = 3
 				s.unit_factor = unit_factor
 				Fx.muzzle_blast(game.world, m, Vector3(-sin(turret_yaw), 0.0, -cos(turret_yaw)), 0.7))
@@ -392,17 +390,21 @@ func _fire_shell(target: Entity) -> void:
 	chance = minf(chance, 0.97)
 	var twin := tier >= 2 or kind == "elite"
 	var muzzle := muzzle_position(-TWIN_OFFSET if twin else 0.0)
-	Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
-	Fx.muzzle_flash(game.world, muzzle, 1.1)
-	Fx.muzzle_dust(game.world, Vector3(muzzle.x, 0.05, muzzle.z))
+	var shell := Shell.fire(game, team, muzzle, target, damage, pen, randf() < chance)
+	var tip := (view as TankView).fire_cannon(muzzle,0)
+	shell.streak_offset = tip-muzzle
+	Fx.tank_flash(tip, turret_yaw)
+	Fx.muzzle_dust(game.world, Vector3(tip.x, 0.05, tip.z))
 	if twin:
 		# Twin cannon: the second barrel fires a moment later.
 		get_tree().create_timer(0.3).timeout.connect(func() -> void:
 			if not is_instance_valid(self) or not is_alive() or not is_instance_valid(target) or not target.is_alive():
 				return
 			var m := muzzle_position(TWIN_OFFSET)
-			Shell.fire(game, team, m, target, damage, pen, randf() < chance)
-			Fx.muzzle_flash(game.world, m, 1.1)
+			var second := Shell.fire(game, team, m, target, damage, pen, randf() < chance)
+			var other_tip := (view as TankView).fire_cannon(m,1)
+			second.streak_offset = other_tip-m
+			Fx.tank_flash(other_tip, turret_yaw)
 			(view as TankView).on_fired(RECOIL.get(weapon, 0.1)))
 
 

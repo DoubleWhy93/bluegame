@@ -27,7 +27,7 @@ DIRS = int(args[2]) if len(args) > 2 else 32
 PAINT = (0.055, 0.065, 0.045)  # dark olive drab
 
 
-def build():
+def build(*, moving_rotors=False):
     M = dict(
         paint=c.material("Paint", (0.3, 0.32, 0.3), 0.4, 0.5),
         paint2=c.material("Paint2", (0.2, 0.22, 0.2), 0.4, 0.5),
@@ -64,7 +64,7 @@ def build():
                             segments=12, rot=(0, 0, 25 * side)))
     p.append(c.cylinder("Mast", 0.06, 0.22, (0, 0.05, 0.8), M["metal"], segments=12))
     p.append(c.cylinder("Hub", 0.13, 0.08, (0, 0.05, 0.92), M["metal"], segments=14))
-    for k in range(4):
+    for k in range(0 if moving_rotors else 4):
         a = k * 90 + 20
         p.append(c.box(f"BladeRoot{k}", (0.42, 0.07, 0.02), (0.25 * math.cos(math.radians(a)),
                                                             0.05 + 0.25 * math.sin(math.radians(a)), 0.93),
@@ -122,6 +122,8 @@ def build():
     body = c.join(p, "Gunship")
 
     # Translucent rotor blur discs, kept as separate children so the normal pass can skip them.
+    if moving_rotors:
+        return body, []
     blur = us.translucent("RotorBlur", (0.04, 0.04, 0.04), 0.28)
     rim = us.translucent("RotorRim", (0.03, 0.03, 0.03), 0.5)
     discs = []

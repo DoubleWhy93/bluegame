@@ -62,7 +62,7 @@ def rotor(body, name, y, z, radius):
     return [d, ring]
 
 
-def build_dropship():
+def build_dropship(*, moving_rotors=False):
     M = mats()
     p = []
     # Long box of a cargo hull, blunt nose, tail tapering up to the ramp.
@@ -98,6 +98,8 @@ def build_dropship():
                        M["hazard"] if i % 2 == 0 else M["dark"], bevel=0.0, rot=(30, 35, 0)))
     p.append(c.box("PatchA", (0.3, 0.4, 0.015), (-0.2, 0.6, 0.79), M["rust"], bevel=0.0))
     body = c.join(p, "Dropship")
+    if moving_rotors:
+        return body, [], 1.0
     discs = rotor(body, "Fore", 1.6, 1.26, 1.75) + rotor(body, "Aft", -1.75, 1.68, 1.75)
     return body, discs, 1.0
 

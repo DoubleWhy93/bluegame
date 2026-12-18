@@ -21,7 +21,11 @@ var cluster := 0
 ## Artillery: fraction of damage dealt to units (vs. full damage to structures).
 var unit_factor := 1.0
 var _streak: Line2D
+## The model's muzzle can differ from the ballistic origin in the sprite data.
+var streak_offset := Vector3.ZERO
 var _round: Node2D
+const RoundView := preload("res://scripts/view/round_view.gd")
+var _model: RoundView
 
 
 static func fire(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_damage: float, p_pen: float, p_hit: bool) -> Shell:
@@ -48,7 +52,7 @@ static func fire(p_game: Game, p_team: int, from: Vector3, p_target: Entity, p_d
 
 
 ## An artillery round: a high arc onto a ground point, with splash damage where it lands.
-static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_damage: float, p_splash: float) -> Shell:
+static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_damage: float, p_splash: float, rocket := false) -> Shell:
 	var s := Shell.new()
 	s.game = p_game
 	s.team = p_team
@@ -63,8 +67,7 @@ static func lob(p_game: Game, p_team: int, from: Vector3, point: Vector3, p_dama
 	s._arc = 2.0 + dist * 0.45
 	p_game.world.add_child(s)
 	s.global_position = from
-	s._round = Fx.artillery_round()
-	Fx.place_round(s._round, from)
+	s._show_round(rocket)
 	return s
 
 
@@ -74,9 +77,18 @@ static func missile(p_game: Game, p_team: int, from: Vector3, p_target: Entity, 
 	s._duration = maxf(from.distance_to(p_target.aim_point()) / 22.0, 0.2)
 	s._arc = 0.8
 	s._streak.queue_free()
-	s._round = Fx.artillery_round()
-	Fx.place_round(s._round, from)
+	s._show_round(true)
 	return s
+
+
+func _show_round(rocket: bool) -> void:
+	if WorldView.current.river:
+		_model = RoundView.new()
+		_model.setup(_from,rocket)
+		_model.place(_from,_to-_from+Vector3.UP*PI*_arc)
+	else:
+		_round = Fx.artillery_round()
+		Fx.place_round(_round,_from)
 
 
 func _process(delta: float) -> void:
@@ -85,14 +97,24 @@ func _process(delta: float) -> void:
 		_to = target.aim_point()
 	var f := clampf(_t / _duration, 0.0, 1.0)
 	var pos := _from.lerp(_to, f) + Vector3.UP * sin(f * PI) * _arc
-	var tail := global_position.lerp(pos, -2.0) if _t > delta else _from
 	global_position = pos
-	if _round != null:
+	if _model:
+		_model.place(pos,_to-_from+Vector3.UP*PI*cos(f*PI)*_arc)
+	elif _round != null:
 		Fx.place_round(_round, pos)
 	else:
-		_streak.points = PackedVector2Array([WorldView.to_screen(tail), WorldView.to_screen(pos)])
+		# Sample a fixed slice of the existing arc so the trail stays stable across frame rates.
+		var past := maxf(0.0, f - 0.055 / _duration)
+		var tail := _from.lerp(_to, past) + Vector3.UP * sin(past * PI) * _arc
+		tail += streak_offset*(1.0-past)
+		_streak.points = PackedVector2Array([WorldView.to_screen(tail), WorldView.to_screen(pos+streak_offset*(1.0-f))])
 	if f >= 1.0:
 		_impact()
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_model) and not _model.spent:
+		_model.impact()
 
 
 func _impact() -> void:
@@ -103,8 +125,10 @@ func _impact() -> void:
 	elif hit and is_instance_valid(target) and target.is_alive():
 		target.receive_shell(damage, pen, team, _from)
 	else:
-		Fx.explosion(game.world, WorldView.on_ground(_to) + Vector3.UP * 0.2, 0.55)
-	if _round != null:
+		Fx.ground_hit(WorldView.on_ground(_to))
+	if _model:
+		_model.impact()
+	elif _round != null:
 		Fx.end_round(_round)
 	elif is_instance_valid(_streak):
 		_streak.queue_free()

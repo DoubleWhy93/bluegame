@@ -80,6 +80,7 @@ func _fire(target: Entity) -> void:
 	var hit := target.aim_point()
 	Sfx.at("mg", global_position)
 	var c := Team.color(team).lightened(0.4)
-	Fx.tracer(game.world, global_position + Vector3.DOWN * 0.3, hit, Color(c.r * 2.8, c.g * 2.6, c.b * 1.6), 0.06, 0.08)
+	var muzzle := (view as GunshipView).tracer_origin(global_position + Vector3.DOWN * 0.3)
+	Fx.tracer(game.world, muzzle, hit, Color(c.r * 2.8, c.g * 2.6, c.b * 1.6), 0.06, 0.08)
 	Fx.explosion(game.world, hit, 0.4)
 	target.take_damage(damage, team, true)

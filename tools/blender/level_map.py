@@ -27,6 +27,9 @@ import render_setup  # noqa: E402
 
 args = c.script_args()
 LEVEL = os.path.abspath(args[0])
+COUNTRYSIDE = os.path.basename(LEVEL) == "level_01.json"
+if COUNTRYSIDE:
+    import first_light
 OUT = os.path.abspath(args[1])
 PPM = float(args[2]) if len(args) > 2 else 64.0
 SAMPLES = int(args[3]) if len(args) > 3 else 64
@@ -187,6 +190,8 @@ def ground_material():
     pale = grade(g, tex(g, "aerial_rocks_02", "diff", 0.22, co), 0.35, 1.0)
     col = g.mix(g.math("MULTIPLY", upland, 0.55), col, pale)
     col = g.mix(scorch, col, burnt)
+    if COUNTRYSIDE:
+        col = first_light.pasture(g, raw, co, patch, macro, tex, grade, level)
     col = g.mix(bank, col, mud)
     g.link(col, bsdf.inputs["Base Color"])
     nm = g.node("ShaderNodeNormalMap")
@@ -207,8 +212,12 @@ def water_material():
     g = bake.Graph(m)
     bsdf = next(n for n in g.nt.nodes if n.type == "BSDF_PRINCIPLED")
     co = g.node("ShaderNodeTexCoord").outputs["Object"]
+    if COUNTRYSIDE:
+        co = g.node("ShaderNodeNewGeometry").outputs["Position"]
     sheen = g.map_range(g.noise(co, 0.3, 4.0, 0.6), 0.45, 0.6)
     col = g.mix(sheen, (0.018, 0.024, 0.016), (0.035, 0.03, 0.018))
+    if COUNTRYSIDE:
+        col = g.mix(sheen, (0.018, 0.085, 0.095), (0.046, 0.16, 0.17))
     g.link(col, bsdf.inputs["Base Color"])
     bsdf.inputs["Roughness"].default_value = 0.12
     bump = g.node("ShaderNodeBump")
@@ -266,7 +275,7 @@ def _template(model_id):
         for o in new:
             o.hide_render = True
             for slot in getattr(o, "material_slots", []):
-                if slot.material is not None:
+                if slot.material is not None and not (COUNTRYSIDE and model_id == "shrub_02"):
                     _dull(slot.material)
         _library[model_id] = [o for o in new if o.parent is None]
     return _library[model_id]
@@ -359,11 +368,17 @@ def thicket(gx, gz):
 
 def bridge(cells):
     """Steel-and-concrete bridge deck across the river cells marked '='."""
+    if COUNTRYSIDE:
+        # First Light crosses north-south. Build in deck coordinates, then turn into world space.
+        cells = [(y, x) for x, y in cells]
+        before = set(bpy.data.objects)
     xs = [cx for cx, cy in cells]
     ys = [cy for cx, cy in cells]
     gx0, gx1 = min(xs) * TILE - 0.6, (max(xs) + 1) * TILE + 0.6
     gz0, gz1 = min(ys) * TILE + 0.15, (max(ys) + 1) * TILE - 0.15
     cx, cz = (gx0 + gx1) / 2, (gz0 + gz1) / 2
+    if COUNTRYSIDE:
+        gz0, gz1 = cz - 1.95, cz + 1.95
     concrete = bake.weathered("BridgeDeck", "metal", (0.12, 0.115, 0.1), mud_height=0.2)
     steel = bake.weathered("BridgeSteel", "paint", (0.09, 0.04, 0.02), mud_height=-1.0)
     c.box("Deck", (gx1 - gx0, gz1 - gz0, 0.12), (cx, -cz, -0.04), concrete, bevel=0.02)
@@ -381,28 +396,41 @@ def bridge(cells):
     for side in (-1, 1):
         c.box(f"Girder{side}", (gx1 - gx0, 0.08, 0.22), (cx, -(cz + side * ((gz1 - gz0) / 2 - 0.02)), -0.16), steel,
               bevel=0.006)
+    if COUNTRYSIDE:
+        for obj in set(bpy.data.objects) - before:
+            obj.location.x, obj.location.y = -obj.location.y, -obj.location.x
+            obj.rotation_euler.z = math.pi / 2
 
 
 c.reset_scene()
 build_ground()
+
+village = first_light.village(ROWS, "--damaged" in args) if COUNTRYSIDE else set()
 
 bridge_groups = {}
 for y in range(NY):
     for x in range(NX):
         ch = ROWS[y][x]
         gx, gz = (x + 0.5) * TILE, (y + 0.5) * TILE
+        if (x, y) in village:
+            continue
         if ch == "#":
             # Deep inside a rock mass a few boulders are enough: the cells around them hide the ground.
             walled = all(ROWS[max(0, min(NY - 1, y + dy))][max(0, min(NX - 1, x + dx))] == "#"
                          for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
             if not walled or random.random() < 0.3:
                 outcrop(gx, gz)
+            if COUNTRYSIDE and random.random() < 0.32:
+                first_light.tree(gx, gz, _template("shrub_02"))
+        elif ch == "T" and COUNTRYSIDE:
+            if random.random() < 0.65:
+                first_light.tree(gx, gz, _template("shrub_02"))
         elif ch == "T":
             if NX * NY < 12000 or random.random() < 0.5:
                 thicket(gx, gz)
         elif ch == "=":
             # Group bridge cells by the river crossing they belong to (adjacent rows).
-            key = next((k for k in bridge_groups if abs(k - y) <= 1), y)
+            key = first_light.crossing(x) if COUNTRYSIDE else next((k for k in bridge_groups if abs(k - y) <= 1), y)
             bridge_groups.setdefault(key, []).append((x, y))
 for cells in bridge_groups.values():
     bridge(cells)
@@ -421,7 +449,7 @@ for _ in range(int((W + D) * 1.2)):
 # Scattered junk and dead scrub on open ground, away from buildings and the river.
 junk = ["Barrel_01", "barrel_03", "rusted_wheel_rim_01", "wooden_military_crate", "old_military_crate",
         "propane_tank", "metal_jerrycan_green", "dead_tree_trunk", "shrub_04"]
-for _ in range(int(NX * NY / 14)):
+for _ in range(int(NX * NY / (90 if COUNTRYSIDE else 14))):
     x, y = random.randrange(NX), random.randrange(NY)
     if ROWS[y][x] != "." or (x, y) in reserved:
         continue
@@ -449,6 +477,9 @@ render_setup.setup(width_px, height_px, width_px / PPM, samples=SAMPLES, transpa
                    distance=max(100.0, depth))
 OUT = os.path.splitext(OUT)[0] + ".jpg"
 scene = bpy.context.scene
+if COUNTRYSIDE and "--cottages" in args:
+    first_light.render_cottages(scene, OUT, damaged="--damaged" in args)
+    sys.exit(0)
 scene.render.image_settings.file_format = "JPEG"
 scene.render.image_settings.color_mode = "RGB"
 scene.render.image_settings.quality = 92
@@ -462,7 +493,9 @@ img = bpy.data.images.load(normal_path)
 img.colorspace_settings.name = "Non-Color"
 import numpy as np  # noqa: E402
 
-px = render_setup.fill_normals(np.array(img.pixels[:], dtype=np.float32).reshape(height_px, width_px, 4))
+pixels = np.empty((height_px, width_px, 4), dtype=np.float32)
+img.pixels.foreach_get(pixels.ravel())
+px = render_setup.fill_normals(pixels)
 img.pixels = px.ravel()
 img.file_format = "JPEG"
 img.filepath_raw = os.path.splitext(OUT)[0] + "_n.jpg"

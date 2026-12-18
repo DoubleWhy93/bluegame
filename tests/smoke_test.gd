@@ -17,6 +17,8 @@ func _check(cond: bool, what: String) -> void:
 
 
 func _run() -> void:
+	# Reproduce shot scatter and targeting across headless runs.
+	seed(523)
 	change_scene_to_file("res://scenes/main.tscn")
 	await process_frame
 	await process_frame
@@ -53,6 +55,19 @@ func _run() -> void:
 	_check(made.kind == fac.tank_type and made.tier == 2, "factory builds its own tank type at its tier")
 	_check(made.waypoints.size() > 0 and made.waypoints[made.waypoints.size() - 1].distance_to(fac.rally) < 4.5, "new tank heads to the rally point")
 
+	# Exercise the chain while the field is clear, before the long UFO
+	# wait can bring higher-priority enemy units into gun range.
+	var enemy_tr := Turret.new()
+	enemy_tr.setup(game, "gun", c3 + Vector2i(3, 0), Team.ENEMY)
+	game.world.add_child(enemy_tr)
+	game.turrets.append(enemy_tr)
+	enemy_tr.process_mode = Node.PROCESS_MODE_DISABLED
+	await create_timer(4.0).timeout
+	_check(not is_instance_valid(enemy_tr) or enemy_tr.hp < enemy_tr.max_hp, "gun turrets attack enemy turrets in range")
+	if is_instance_valid(enemy_tr):
+		game.turrets.erase(enemy_tr)
+		enemy_tr.queue_free()
+
 	# One UFO per HQ.
 	await create_timer(26.0).timeout
 	_check(game.count_ufos_from(hq) == 1, "player HQ has its UFO")
@@ -74,17 +89,10 @@ func _run() -> void:
 	_check(not is_instance_valid(tank) or tank.hp < tank.max_hp, "player UFO damages an enemy tank it was ordered to attack")
 	_check(ufo.is_idle() or ufo.order_target == tank, "UFO doesn't wander off to another target")
 
-	# Ground turrets shoot enemy structures when no units are in range.
-	var enemy_tr := Turret.new()
-	enemy_tr.setup(game, "gun", c3 + Vector2i(3, 0), Team.ENEMY)
-	game.world.add_child(enemy_tr)
-	game.turrets.append(enemy_tr)
-	enemy_tr.process_mode = Node.PROCESS_MODE_DISABLED
-	await create_timer(4.0).timeout
-	_check(not is_instance_valid(enemy_tr) or enemy_tr.hp < enemy_tr.max_hp, "gun turrets attack enemy turrets in range")
-	if is_instance_valid(enemy_tr):
-		game.turrets.erase(enemy_tr)
-		enemy_tr.queue_free()
+	if is_instance_valid(tank):
+		game.units.erase(tank)
+		tank.queue_free()
+		await process_frame
 
 	# A siege tank ordered to move drives there even with an enemy in range.
 	var siege := Tank.new()

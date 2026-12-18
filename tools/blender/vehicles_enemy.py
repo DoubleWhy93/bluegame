@@ -116,7 +116,7 @@ def band_z(parts, M, name, x, y, z, radius, height, n=10, pair=("hazard", "dark"
 # --- Hull ------------------------------------------------------------------------------------------
 
 
-def hull(M, tier, kind):
+def hull(M, tier, kind, *, separate=False):
     D = dims(kind, tier)
     sx, sy, sz, r = D["sx"], D["sy"], D["sz"], D["tyre"]
     h = []
@@ -191,6 +191,8 @@ def hull(M, tier, kind):
                        rot=(0, -18, 0)))
     {"battle": battle_hull, "flame": flame_hull, "siege": siege_hull, "flak": flak_hull, "arc": arc_hull}[kind](
         h, M, tier, sx, sy, sz, deck, r, wx)
+    if separate:
+        return h, deck
     return join_at(h, "Hull"), deck
 
 

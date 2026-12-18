@@ -6,6 +6,7 @@ extends Gunship
 
 const ALTITUDE := 8.0
 const APPROACH := 70.0
+const FALL_TIME := 0.45
 
 var _dir := Vector3.ZERO
 var _first := Vector3.ZERO
@@ -57,7 +58,8 @@ func _update_movement(delta: float) -> void:
 	# Bombs leave the bay as the bomber passes each point and land a moment later, even if it goes down.
 	while _released < _bombs and along >= _released * _spacing:
 		var p := _first + _dir * (_released * _spacing)
-		get_tree().create_timer(0.45).timeout.connect(game.bomb_landed.bind(team, p))
+		(view as GunshipView).release_bomb(p, FALL_TIME)
+		get_tree().create_timer(FALL_TIME).timeout.connect(game.bomb_landed.bind(team, p))
 		_released += 1
 	if along > APPROACH * 2.0:
 		game.on_entity_destroyed(self)

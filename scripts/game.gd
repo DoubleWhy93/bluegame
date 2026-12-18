@@ -42,7 +42,7 @@ var game_over := false
 var income_mult := {Team.PLAYER: 1.0, Team.ENEMY: 1.0}
 var autoplay := false
 
-## Logic-only 3D tree holding the entities (positions in metres); nothing in it is drawn.
+## Entities in metres and, on First Light, the real-time terrain and meshes.
 var world: Node3D
 ## The 2D isometric presentation of the world.
 var view: WorldView
@@ -90,6 +90,13 @@ func _ready() -> void:
 
 	var hq_pos := team_hq_position(Team.PLAYER)
 	view.look_at_world(Vector3(hq_pos.x + 10.0, 0.0, hq_pos.z))
+	if view.river and _look == null and _zoom < 0.0:
+		for site in buildings:
+			if site.team == Team.PLAYER and site.kind == "factory":
+				view.look_at_world(hq_pos.lerp(site.position,0.5))
+				view.camera.target_zoom = IsoCamera.NATIVE * 0.47
+				view.camera.zoom = Vector2.ONE * view.camera.target_zoom
+				break
 	if _look != null:
 		view.look_at_world(_look)
 	if _zoom > 0.0:
@@ -109,6 +116,8 @@ func _ready() -> void:
 				break
 
 	hud = Hud.new()
+	if level_name == "level_01":
+		hud.layer = 6  # Keep the daylight grade below the interface.
 	hud.name = "Hud"
 	hud.game = self
 	add_child(hud)

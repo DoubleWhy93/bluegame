@@ -415,6 +415,42 @@ def pad(size, M, curb=True):
 # --- Buildings ---------------------------------------------------------------------------------------
 
 
+def industrial_glass(tint):
+    return plain("Smoked glazing", tint, metallic=0.24, rough=0.22)
+
+
+def operations_gallery(P, M):
+    """Wrap the two visible tower faces in a glazed gallery and a maintenance deck."""
+    panes = [industrial_glass(col) for col in ((0.042, 0.09, 0.104), (0.082, 0.135, 0.15))]
+    for z, width, depth, mat in [(2.52, 2.26, 2.22, "steel_high"), (2.64, 1.97, 1.90, "team"),
+                                 (3.22, 2.08, 2.04, "metal_high"), (3.32, 2.17, 2.12, "concrete")]:
+        P.append(c.box("Gallery lip", (width, depth, 0.095), (-1.04, 1.11, z), M[mat], bevel=0.013))
+    for east in (False, True):
+        def piece(label, loc, dims, mat, tower=True, east=east):
+            a, b, z = loc
+            x, y = (b, a) if east else (a, -b)
+            if tower:
+                x, y = x - 1.04, y + 1.11
+            P.append(c.box(label, (dims[1], dims[0], dims[2]) if east else dims, (x, y, z), mat, bevel=0.004))
+
+        piece("Window recess", (0, 0.914, 2.93), (1.93, 0.085, 0.5), M["metal_high"])
+        for i in range(7):
+            x = (i - 3) * 0.31
+            piece("Mullion", (x, 0.985, 2.93), (0.04, 0.075, 0.49), M["steel_high"])
+            piece("Rail post", (x, 1.10, 2.68), (0.023, 0.023, 0.30), M["metal_high"])
+            if i < 6:
+                piece("Pane", (x + 0.155, 0.964, 2.93), (0.28, 0.036, 0.42), panes[(i // 2) % 2])
+        piece("Handrail", (0, 1.1, 2.84), (2.21, 0.027, 0.031), M["steel_high"])
+        for index in range(6):
+            x = -1.76 + index * 0.70
+            if not east and -1.4 < x < -0.2:
+                continue
+            piece("Expansion joint", (x, 2.424, 0.44), (0.023, 0.056, 0.56), M["concrete_dark"], False)
+            piece("Drain cover", (x, 2.437, 0.49), (0.43, 0.038, 0.21), M["metal"], False)
+            for j in range(3):
+                piece("Grate", (x, 2.466, 0.42 + j * 0.067), (0.41, 0.035, 0.024), M["steel"], False)
+
+
 def build_hq(M):
     """Command bunker: sloped concrete block, command tower at the back with a comms mast, and a raised UFO
     launch pad with a four-arm cradle on the front half of the roof."""
@@ -552,6 +588,7 @@ def build_hq(M):
     P.append(jersey("JerseyC", (1.8, -2.65, 0.1), 0, M["concrete"]))
     P += barrel("BarrelA", (-2.6, -2.5, 0.1), M["rust"], M["metal"])
     P += barrel("BarrelB", (-2.6, -2.15, 0.1), M["olive"], M["metal"])
+    operations_gallery(P, M)
     return dict(objects=[build_object(P, "HQ")], frames=1, fps=0, anim=None, footprint=[3, 3], height_m=3.6,
                 smoke=[], lights=lights)
 
@@ -1151,14 +1188,59 @@ def scorch(P, M, name, x, y, z, r, seed):
                             segments=14, bevel=0.0))
 
 
+def mill_facade(P, M, x0, x1, y0, y1):
+    """Old brick mill, with patent glazing set into each sawtooth roof."""
+    brick = concrete("Kiln brick", (0.245, 0.082, 0.045), mud_height=0.55)
+    panes = [industrial_glass(col) for col in ((0.045, 0.089, 0.11), (0.09, 0.144, 0.16), (0.145, 0.194, 0.20))]
+    span = (x1 - x0) / 3
+    for k in range(4):
+        x = x0 + k * span
+        P.append(c.box("Brick pier", (0.20, 0.21, 1.76), (x, y0 - 0.083, 1.04), brick, bevel=0.008))
+        for z in (0.40, 1.83):
+            P.append(c.box("Stone stringer", (0.25, 0.25, 0.091), (x, y0 - 0.084, z), M["concrete"], bevel=0.006))
+        if k == 3:
+            break
+        cx = x + span / 2
+        P.append(c.box("Steel sash", (1.12, 0.067, 0.48), (cx, y0 - 0.077, 1.60), M["metal_high"], bevel=0.006))
+        for col in range(5):
+            for row in range(2):
+                glass = M["glass"] if (col + 3 * row + k) % 11 == 1 else panes[(col + row + k) % 3]
+                P.append(c.box("Clerestory", (0.189, 0.029, 0.181),
+                               (cx + (col - 2) * 0.216, y0 - 0.119, 1.49 + row * 0.223), glass, bevel=0.002))
+        if k:
+            P.append(c.box("Brick infill", (1.14, 0.063, 0.79), (cx, y0 - 0.064, 0.84), brick, bevel=0.005))
+            for j in range(7):
+                P.append(c.box("Mortar", (1.12, 0.012, 0.011), (cx, y0 - 0.096, 0.51 + j * 0.103),
+                               M["concrete_dark"], bevel=0))
+    step = (y1 - y0) / 3
+    pitch = math.degrees(math.atan2(0.85, step))
+    for row in range(3):
+        y = y0 + (row + 0.5) * step
+        for x in (-1.05, 0.54):
+            P.append(c.box("Skylight kerb", (1.18, 0.69, 0.067), (x, y, 2.475),
+                           M["metal_high"], bevel=0.009, rot=(pitch, 0, 0)))
+            for j in range(4):
+                P.append(c.box("Roof glazing", (0.251, 0.61, 0.04),
+                               (x + (j - 1.5) * 0.28, y - 0.029, 2.514),
+                               panes[(j + row) % 3], bevel=0.004, rot=(pitch, 0, 0)))
+    for x in (-1.91, 1.81):
+        P.append(c.cylinder("Downpipe", 0.044, 1.81, (x, y0 - 0.20, 1.02), M["rust"], segments=12))
+    for x, y, top in ((-2.55, 1.25, 4.60), (-2.55, 0.25, 4.15)):
+        for i in range(4):
+            P.append(c.cylinder("Stack collar", 0.216, 0.058, (x, y, top - 0.17 - i * 0.45),
+                                M["steel_high"], segments=20))
+        P.append(c.cylinder("Ceramic cap", 0.224, 0.102, (x, y, top - 0.08), brick, segments=20))
+
+
 def build_factory_battle(M):
     """Battle tank works: the classic saw-tooth assembly hall with the boiler house and two smokestacks, plus a
     travelling crane jib run out over the tank door with a turret hanging from its hook."""
     lights, smoke = [], []
-    M = repaint(M, walls=(0.36, 0.25, 0.1), roof=(0.05, 0.06, 0.06))
+    M = repaint(M, walls=(0.21, 0.155, 0.093), roof=(0.071, 0.085, 0.084))
     P = pad((2.9, 2.9), M)
     x0, x1, y0, y1 = -2.0, 1.95, -1.85, 1.85
-    hall(P, M, lights, x0, x1, y0, y1, roof="saw")
+    hall(P, M, lights, x0, x1, y0, y1, roof="saw", windows=False)
+    mill_facade(P, M, x0, x1, y0, y1)
     tank_door(P, M, lights, x1)
     # Boiler house and stacks on the west.
     P.append(c.box("Boiler", (0.75, 2.1, 1.35), (-2.45, 0.6, 0.78), M["concrete"], bevel=0.03))
